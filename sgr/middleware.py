@@ -1,6 +1,13 @@
 from django.contrib import messages
+from django.http import HttpResponseForbidden
 from django.shortcuts import redirect
 from django.urls import reverse
+
+from .security_utils import (
+    obtener_ip_cliente,
+    registrar_evento_auditoria,
+    registrar_sondeo_bot_ip,
+)
 
 
 class PrimerAccesoMiddleware:
@@ -111,9 +118,42 @@ class CabecerasSeguridadSGRMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
+    RUTAS_ESCANEO_BOTS = (
+        '/.env', '/.git', '/.svn', '/.htaccess', '/.htpasswd', '/.aws',
+        '/wp-login', '/wp-admin', '/wp-content', '/wp-includes', '/xmlrpc.php',
+        '/phpmyadmin', '/pma', '/adminer', '/cgi-bin', '/vendor/phpunit',
+        '/actuator', '/config.php', '/shell.php', '/eval-stdin.php',
+    )
+
+    def _es_sondeo_bot(self, path):
+        p = (path or '').lower()
+        if p.endswith(('.php', '.asp', '.aspx', '.jsp', '.env', '.sql', '.bak')):
+            return True
+        return any(p.startswith(pref) or pref in p for pref in self.RUTAS_ESCANEO_BOTS)
+
     def __call__(self, request):
+        # Escudo anti-escáneres/bots: bloquea sondeos automatizados antes de llegar a Django
+        if self._es_sondeo_bot(request.path):
+            ip = obtener_ip_cliente(request)
+            bloqueada = registrar_sondeo_bot_ip(ip)
+            try:
+                registrar_evento_auditoria(
+                    request,
+                    modulo='Seguridad / Perímetro',
+                    accion='IP Bloqueada por Escaneo Automatizado' if bloqueada else 'Sondeo de Bot Bloqueado',
+                    detalle=f"Petición maliciosa bloqueada hacia '{request.path[:120]}' desde IP {ip or 'desconocida'}.",
+                    usuario=None,
+                    nivel='ALERTA',
+                )
+            except Exception:
+                pass
+            resp_403 = HttpResponseForbidden("Acceso denegado.")
+            resp_403['X-Content-Type-Options'] = 'nosniff'
+            return resp_403
+
         response = self.get_response(request)
         response.setdefault('X-Content-Type-Options', 'nosniff')
+        response.setdefault('X-Permitted-Cross-Domain-Policies', 'none')
         response.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
         response.setdefault(
             'Permissions-Policy',
@@ -123,3 +163,4 @@ class CabecerasSeguridadSGRMiddleware:
         if 'text/html' in content_type:
             response.setdefault('Content-Security-Policy', self.CSP_POLICY)
         return response
+

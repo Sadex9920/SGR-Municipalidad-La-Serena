@@ -7,6 +7,7 @@ from django.db.models import Q, ProtectedError
 from django.forms import modelform_factory
 from django.http import Http404
 from django.shortcuts import render, redirect, get_object_or_404
+from django.utils import timezone
 
 from .security_utils import (
     registrar_evento_auditoria,
@@ -526,14 +527,104 @@ def admin_sgr_home(request):
             'nombre': cfg['nombre'],
             'icono': cfg['icono'],
             'conteo': conteo,
+            'inmutable': bool(cfg.get('inmutable')),
         })
 
-    acciones_recientes = BitacoraAuditoria.objects.select_related('usuario').order_by('-fecha_hora')[:12]
+    ahora = timezone.now()
+    hace_24h = ahora - timezone.timedelta(hours=24)
+
+    # 1. Métricas de Cuentas, Seguridad y Cumplimiento Legal
+    funcs_municipales = Funcionario.objects.filter(user__is_superuser=False)
+    resumen_cuentas = {
+        'usuarios_total': User.objects.count(),
+        'usuarios_activos': User.objects.filter(is_active=True).count(),
+        'superusuarios': User.objects.filter(is_superuser=True).count(),
+        'funcionarios_total': funcs_municipales.count(),
+        'funcionarios_activos': funcs_municipales.filter(estado='ACTIVO').count(),
+        'funcionarios_pendientes': funcs_municipales.filter(estado='PENDIENTE').count(),
+        'mfa_activos': funcs_municipales.filter(mfa_habilitado=True).count(),
+        'terminos_aceptados': funcs_municipales.filter(acepto_confidencialidad=True).count(),
+        'cuentas_bloqueadas': Funcionario.objects.filter(bloqueado_hasta__gt=ahora).count(),
+        'claves_pendientes': funcs_municipales.filter(debe_cambiar_clave=True).count(),
+    }
+
+    # 2. Métricas de Vecinos / ARCOPB y Comunidad
+    resumen_comunidad = {
+        'vecinos_total': Vecino.objects.count(),
+        'vecinos_activos': Vecino.objects.filter(activo=True, anonimizado=False, bloqueo_datos=False).count(),
+        'vecinos_bloqueados': Vecino.objects.filter(bloqueo_datos=True, anonimizado=False).count(),
+        'vecinos_anonimizados': Vecino.objects.filter(anonimizado=True).count(),
+        'juntas_total': JuntaVecinos.objects.count(),
+        'juntas_activas': JuntaVecinos.objects.filter(activa=True).count(),
+        'dirigentes_total': ParticipacionJunta.objects.filter(es_dirigente=True, activo=True).count(),
+        'hitos_total': Hito.objects.count(),
+    }
+
+    # 3. Métricas Operativas del Sistema
+    acts_total = Actividad.objects.count()
+    cartas_total = TuboCarta.objects.count()
+    sociales_total = GestionSocial.objects.count()
+    resumen_operacion = {
+        'volumen_total': acts_total + cartas_total + sociales_total,
+        'actividades_total': acts_total,
+        'actividades_aprobadas': Actividad.objects.filter(estado_verificacion='APROBADA_PONDERA').count(),
+        'actividades_pendientes': Actividad.objects.filter(estado_verificacion='PENDIENTE').count(),
+        'actividades_rechazadas': Actividad.objects.filter(estado_verificacion__in=['RECHAZADA', 'ANULADA']).count(),
+        'tubo_activos': Actividad.objects.filter(ingresa_al_tubo=True, estado_tubo__in=['PENDIENTE', 'EN_PROCESO']).count(),
+        'tubo_vencidos': Actividad.objects.filter(ingresa_al_tubo=True, estado_tubo='VENCIDO').count(),
+        'cartas_total': cartas_total,
+        'cartas_pdf': TuboCarta.objects.filter(tipo_documento='PDF').count(),
+        'cartas_escritas': TuboCarta.objects.filter(tipo_documento='ESCRITA').count(),
+        'sociales_total': sociales_total,
+        'sociales_entregadas': GestionSocial.objects.filter(estado='BENEFICIO_ENTREGADO').count(),
+        'sociales_en_curso': GestionSocial.objects.exclude(estado__in=['BENEFICIO_ENTREGADO', 'RECHAZADA']).count(),
+        'trimestres_abiertos': Trimestre.objects.filter(estado__in=['ABIERTO', 'REABIERTO']).count(),
+        'trimestres_cerrados': Trimestre.objects.filter(estado='CERRADO').count(),
+        'metas_catalogo': Meta.objects.filter(activa=True).count(),
+        'metas_asignadas': AsignacionMeta.objects.filter(activa=True).count(),
+    }
+
+    # 4. Métricas de Integridad Documental y Auditoría Forense
+    ev_selladas = Evidencia.objects.exclude(hash_sha256='').count()
+    pdf_sellados = TuboCarta.objects.filter(tipo_documento='PDF').exclude(hash_sha256='').count()
+    resumen_seguridad = {
+        'evidencias_total': Evidencia.objects.count(),
+        'archivos_sha256': ev_selladas + pdf_sellados,
+        'evidencias_selladas': ev_selladas,
+        'cartas_pdf_selladas': pdf_sellados,
+        'bitacora_total': BitacoraAuditoria.objects.count(),
+        'historial_tubo_total': HistorialTubo.objects.count(),
+        'alertas_24h': BitacoraAuditoria.objects.filter(
+            nivel__in=['ADVERTENCIA', 'ALERTA', 'CRITICO'], fecha_hora__gte=hace_24h
+        ).count(),
+        'alertas_criticas': BitacoraAuditoria.objects.filter(nivel__in=['ALERTA', 'CRITICO']).count(),
+    }
+
+    # 5. Distribución por Delegación (solo lectura)
+    delegaciones_resumen = []
+    for delg in Delegacion.objects.all().order_by('nombre'):
+        delegaciones_resumen.append({
+            'codigo': delg.codigo,
+            'nombre': delg.nombre,
+            'activa': delg.activa,
+            'territorios': Territorio.objects.filter(delegacion=delg).count(),
+            'funcionarios': funcs_municipales.filter(delegacion=delg).count(),
+            'vecinos': Vecino.objects.filter(territorio__delegacion=delg).count(),
+            'juntas': JuntaVecinos.objects.filter(delegacion=delg).count(),
+            'actividades': Actividad.objects.filter(territorio__delegacion=delg).count(),
+        })
+
+    acciones_recientes = BitacoraAuditoria.objects.select_related('usuario', 'usuario__user').order_by('-fecha_hora')[:15]
 
     return render(request, 'admin_sgr/admin_home.html', {
         'categorias': categorias,
         'total_modelos': len(ADMIN_MODELS),
         'total_registros': total_registros,
+        'resumen_cuentas': resumen_cuentas,
+        'resumen_comunidad': resumen_comunidad,
+        'resumen_operacion': resumen_operacion,
+        'resumen_seguridad': resumen_seguridad,
+        'delegaciones_resumen': delegaciones_resumen,
         'acciones_recientes': acciones_recientes,
     })
 
@@ -673,3 +764,4 @@ def admin_sgr_eliminar(request, slug, pk):
                 f"No se puede eliminar '{nombre_obj}' porque tiene otros registros asociados en el sistema. Desactívelo editándolo en su lugar."
             )
     return redirect('admin_sgr_list', slug=slug)
+

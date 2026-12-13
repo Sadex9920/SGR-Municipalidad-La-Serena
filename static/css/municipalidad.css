@@ -383,10 +383,44 @@ body {
 }
 
 .badge-estado {
+    display: inline-block;
+    white-space: nowrap;
+    line-height: 1.25;
     padding: 5px 12px;
     border-radius: 6px;
     font-weight: 600;
     font-size: 0.76rem;
+}
+
+.sgr-show-more-wrap {
+    margin-top: 0.65rem;
+    padding-top: 0.55rem;
+    border-top: 1px dashed #E2E8F0;
+    display: flex;
+    gap: 0.5rem;
+}
+
+.sgr-show-more-btn {
+    width: 100%;
+    border: 1px solid rgba(165, 28, 48, 0.28);
+    background: #FAF7F8;
+    color: var(--muni-granate, #6B0F1A);
+    border-radius: 9px;
+    padding: 0.42rem 0.8rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: all 0.16s ease;
+}
+
+.sgr-show-more-btn:hover {
+    background: var(--muni-crimson, #A51C30);
+    color: #FFFFFF;
+    border-color: var(--muni-crimson, #A51C30);
 }
 
 .estado-pendiente { background: #FEE2E2; color: #991B1B; }

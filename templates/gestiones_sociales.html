@@ -2,12 +2,12 @@
 
 {% block content %}
 <div class="muni-card mb-4 animate-fade-up">
-    <div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
             <h4 class="fw-bold mb-0" style="color: var(--muni-granate);">
-                <i class="bi bi-people-fill me-2"></i>Gestiones Sociales (Casos DIDECO)
+                <i class="bi bi-people-fill me-2"></i>Gestiones Sociales
             </h4>
-            <small class="text-muted">Flujo de 3 etapas: Visita Domiciliaria <i class="bi bi-arrow-right"></i> Informe Social <i class="bi bi-arrow-right"></i> Entrega de Beneficio</small>
+            <small class="text-muted">Seguimiento secuencial en 3 etapas: Visita Domiciliaria <i class="bi bi-arrow-right"></i> Informe Social <i class="bi bi-arrow-right"></i> Entrega de Beneficio</small>
         </div>
         <button class="btn-muni" data-tour="social-btn-nuevo" data-bs-toggle="collapse" data-bs-target="#collapseNuevaSocial">
             <i class="bi bi-plus-circle-fill me-1"></i>Ingresar Nuevo Caso
@@ -31,10 +31,12 @@
             </div>
             <div class="col-md-8">
                 <label class="small fw-bold">Requerimiento o Problema *</label>
-                <input type="text" name="requerimiento" class="form-control form-control-sm" placeholder="Ej: Solicita mediagua por incendio, requiere pañales..." required>
+                <input type="text" name="requerimiento" class="form-control form-control-sm" placeholder="Ej: Solicita orientación habitacional, apoyo asistencial o evaluación social..." required>
             </div>
-            <div class="col-md-3 mt-4">
-                <button type="submit" class="btn-muni w-100">Ingresar Caso</button>
+            <div class="col-md-3 mt-3">
+                <button type="submit" class="btn-muni w-100 justify-content-center">
+                    <i class="bi bi-check2-circle"></i> Ingresar Caso
+                </button>
             </div>
         </form>
         </div>
@@ -42,8 +44,22 @@
 </div>
 
 <div class="muni-card animate-fade-up delay-1" data-tour="social-tabla">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+        <h6 class="fw-bold mb-0" style="color: var(--muni-granate);">
+            <i class="bi bi-folder2-open me-2"></i>Listado de Casos Sociales
+        </h6>
+        <div class="d-flex align-items-center gap-2">
+            <span id="countTablaSocial" class="badge bg-light text-muted border small"></span>
+            <div class="input-group input-group-sm sgr-live-filter-group">
+                <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                <input type="text" class="form-control" placeholder="Buscar código, RUT, vecino o requerimiento..."
+                       data-sgr-live-table="#tablaGestionesSociales" data-sgr-live-count="#countTablaSocial">
+            </div>
+        </div>
+    </div>
+
     <div class="table-responsive">
-        <table class="table-muni">
+        <table class="table-muni" id="tablaGestionesSociales">
             <thead>
                 <tr>
                     <th>Código</th>
@@ -51,92 +67,180 @@
                     <th>Requerimiento</th>
                     <th>Demora</th>
                     <th>Progreso (Las 3 Etapas)</th>
-                    <th>Actualizar Etapa</th>
+                    <th>Estado / Gestión</th>
                 </tr>
             </thead>
             <tbody>
                 {% for g in gestiones %}
                     <tr>
-                        <td class="fw-bold">{{ g.codigo }}<br><small class="text-muted">{{ g.fecha_ingreso|date:"d/m/Y" }}</small></td>
+                        <td class="fw-bold text-nowrap">
+                            <div>{{ g.codigo }}</div>
+                            <small class="text-muted fw-normal">{{ g.fecha_ingreso|date:"d/m/Y" }}</small>
+                        </td>
                         <td>
                             <div class="fw-semibold">{{ g.vecino.nombre_completo }}</div>
-                            <small class="text-muted"><i class="bi bi-person-vcard me-1"></i>{{ g.vecino.rut }}</small><br>
+                            <small class="text-muted text-nowrap"><i class="bi bi-person-vcard me-1"></i>{{ g.vecino.rut }}</small><br>
                             <span class="badge bg-light text-dark border mt-1">{{ g.territorio.nombre }}</span>
                         </td>
                         <td>
                             <div>{{ g.requerimiento }}</div>
-                            <small class="text-muted"><i class="bi bi-person-badge me-1"></i>Responsable: {{ g.asistente_social.nombre_completo }}</small>
+                            <small class="text-muted d-block"><i class="bi bi-person-badge me-1"></i>Responsable: {{ g.asistente_social.nombre_completo }}</small>
+                            {% if g.observaciones %}
+                                <small class="text-secondary d-block mt-1"><i class="bi bi-chat-left-text me-1"></i>{{ g.observaciones }}</small>
+                            {% endif %}
                         </td>
                         <td>
-                            <div class="text-center p-2 border rounded {% if g.dias_demora > 15 and g.estado != 'BENEFICIO_ENTREGADO' and g.estado != 'RECHAZADA' %}bg-danger text-white{% else %}bg-light{% endif %}">
+                            <div class="text-center p-2 border rounded {% if g.dias_demora > 15 and g.estado != 'BENEFICIO_ENTREGADO' and g.estado != 'RECHAZADA' %}bg-danger text-white{% else %}bg-light{% endif %}" style="min-width: 62px;">
                                 <h5 class="mb-0 fw-bold">{{ g.dias_demora }}</h5>
                                 <small style="font-size: 0.65rem;">DÍAS</small>
                             </div>
                         </td>
-                        <td style="min-width: 280px;">
+                        <td style="min-width: 285px;">
                             {% if g.estado == 'RECHAZADA' %}
-                                <div class="alert alert-danger p-2 mb-0 text-center"><i class="bi bi-x-circle-fill me-1"></i>Caso Rechazado / No Califica</div>
+                                <div class="alert alert-danger py-2 px-3 mb-0 text-center small fw-semibold">
+                                    <i class="bi bi-x-circle-fill me-1"></i>Caso Rechazado / No Califica
+                                </div>
                             {% else %}
                                 <div class="d-flex justify-content-between mb-1 small fw-bold">
-                                    <span class="{% if g.fecha_visita %}text-success{% else %}text-muted{% endif %}"><i class="bi {% if g.fecha_visita %}bi-check-circle-fill{% else %}bi-circle{% endif %}"></i> Visita</span>
-                                    <span class="{% if g.fecha_informe %}text-success{% else %}text-muted{% endif %}"><i class="bi {% if g.fecha_informe %}bi-check-circle-fill{% else %}bi-circle{% endif %}"></i> Informe</span>
-                                    <span class="{% if g.fecha_beneficio %}text-success{% else %}text-muted{% endif %}"><i class="bi {% if g.fecha_beneficio %}bi-check-circle-fill{% else %}bi-circle{% endif %}"></i> Beneficio</span>
+                                    <span class="{% if g.fecha_visita %}text-success{% else %}text-muted{% endif %}" title="{% if g.fecha_visita %}Realizada el {{ g.fecha_visita|date:'d/m/Y' }}{% else %}Pendiente{% endif %}">
+                                        <i class="bi {% if g.fecha_visita %}bi-check-circle-fill{% else %}bi-circle{% endif %}"></i> Visita
+                                    </span>
+                                    <span class="{% if g.fecha_informe %}text-success{% else %}text-muted{% endif %}" title="{% if g.fecha_informe %}Emitido el {{ g.fecha_informe|date:'d/m/Y' }}{% else %}Pendiente{% endif %}">
+                                        <i class="bi {% if g.fecha_informe %}bi-check-circle-fill{% else %}bi-circle{% endif %}"></i> Informe
+                                    </span>
+                                    <span class="{% if g.fecha_beneficio %}text-success{% else %}text-muted{% endif %}" title="{% if g.fecha_beneficio %}Entregado el {{ g.fecha_beneficio|date:'d/m/Y' }}{% else %}Pendiente{% endif %}">
+                                        <i class="bi {% if g.fecha_beneficio %}bi-check-circle-fill{% else %}bi-circle{% endif %}"></i> Beneficio
+                                    </span>
                                 </div>
                                 <div class="progress" style="height: 10px;">
                                     <div class="progress-bar bg-success" role="progressbar" style="width: {% if g.fecha_beneficio %}100%{% elif g.fecha_informe %}66%{% elif g.fecha_visita %}33%{% else %}0%{% endif %};"></div>
                                 </div>
-                                <div class="mt-1 small text-muted text-center">{{ g.get_estado_display }}</div>
+                                <div class="mt-1 d-flex justify-content-between text-muted" style="font-size: 0.7rem;">
+                                    <span>{{ g.fecha_visita|date:"d/m/Y"|default:"—" }}</span>
+                                    <span>{{ g.fecha_informe|date:"d/m/Y"|default:"—" }}</span>
+                                    <span>{{ g.fecha_beneficio|date:"d/m/Y"|default:"—" }}</span>
+                                </div>
+                                <div class="mt-1 small text-muted text-center fw-semibold">{{ g.get_estado_display }}</div>
                             {% endif %}
                         </td>
-                        <td>
-                            {% if g.asistente_social_id == func_actual_id %}
-                            <button type="button" class="btn btn-sm btn-outline-secondary w-100" data-bs-toggle="modal" data-bs-target="#modalEtapa{{ g.id }}">
-                                <i class="bi bi-pencil-square"></i> Fechas
-                            </button>
+                        <td style="min-width: 170px;">
+                            {% if g.estado == 'BENEFICIO_ENTREGADO' %}
+                                <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 py-2 px-2 d-block text-wrap" style="font-size: 0.74rem;">
+                                    <i class="bi bi-lock-fill me-1"></i>Beneficio Entregado · Cerrado
+                                </span>
+                            {% elif g.estado == 'RECHAZADA' %}
+                                <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 py-2 px-2 d-block text-wrap" style="font-size: 0.74rem;">
+                                    <i class="bi bi-lock-fill me-1"></i>Rechazado · Cerrado
+                                </span>
+                            {% elif g.asistente_social_id == func_actual_id %}
+                                <button type="button" class="btn btn-sm btn-outline-danger w-100 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalEtapa{{ g.id }}">
+                                    <i class="bi bi-calendar-check me-1"></i>Avanzar Etapa
+                                </button>
 
-                            <!-- Modal para actualizar etapas -->
-                            <div class="modal fade" id="modalEtapa{{ g.id }}" tabindex="-1">
-                                <div class="modal-dialog">
-                                    <div class="modal-content">
-                                        <form method="post" action="{% url 'actualizar_etapa_social' g.id %}">
-                                            {% csrf_token %}
-                                            <div class="modal-header">
-                                                <h6 class="modal-title fw-bold">Avanzar Caso {{ g.codigo }}</h6>
-                                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                                            </div>
-                                            <div class="modal-body">
-                                                <div class="mb-3">
-                                                    <label class="form-label small fw-bold text-success">Etapa 1: Fecha Visita Domiciliaria</label>
-                                                    <input type="date" name="fecha_visita" class="form-control" value="{{ g.fecha_visita|date:'Y-m-d' }}">
+                                <!-- Modal secuencial para registrar avance real del caso -->
+                                <div class="modal fade" id="modalEtapa{{ g.id }}" tabindex="-1" aria-hidden="true">
+                                    <div class="modal-dialog modal-dialog-centered">
+                                        <div class="modal-content border-0 shadow">
+                                            <form method="post" action="{% url 'actualizar_etapa_social' g.id %}" class="sgr-form-etapa-social" data-fecha-ingreso="{{ g.fecha_ingreso|date:'Y-m-d' }}" data-hoy="{{ hoy_iso }}">
+                                                {% csrf_token %}
+                                                <div class="modal-header text-white" style="background: var(--muni-granate);">
+                                                    <div>
+                                                        <h6 class="modal-title fw-bold mb-0"><i class="bi bi-clipboard2-check me-1"></i>Avanzar Caso {{ g.codigo }}</h6>
+                                                        <small class="text-white-50">{{ g.vecino.nombre_completo }} · Ingreso: {{ g.fecha_ingreso|date:"d/m/Y" }}</small>
+                                                    </div>
+                                                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                                                 </div>
-                                                <div class="mb-3">
-                                                    <label class="form-label small fw-bold text-success">Etapa 2: Fecha Informe Social</label>
-                                                    <input type="date" name="fecha_informe" class="form-control" value="{{ g.fecha_informe|date:'Y-m-d' }}">
+                                                <div class="modal-body">
+                                                    <div class="alert alert-light border small py-2 mb-3 text-muted">
+                                                        <i class="bi bi-info-circle-fill text-danger me-1"></i>
+                                                        Registre las <strong>fechas reales de realización</strong> en orden (1 → 2 → 3, sin fechas futuras). Al completar la <strong>Etapa 3</strong> o marcar <strong>Rechazar</strong>, el caso se cerrará definitivamente.
+                                                    </div>
+
+                                                    <!-- Etapa 1 -->
+                                                    <div class="mb-3">
+                                                        <div class="d-flex justify-content-between align-items-center mb-1">
+                                                            <label class="form-label small fw-bold text-success mb-0">Etapa 1: Fecha Visita Domiciliaria</label>
+                                                            {% if g.fecha_visita %}
+                                                                <span class="badge bg-success" style="font-size: 0.66rem;"><i class="bi bi-check-lg me-1"></i>Completada</span>
+                                                            {% else %}
+                                                                <span class="badge bg-warning text-dark" style="font-size: 0.66rem;">Siguiente paso</span>
+                                                            {% endif %}
+                                                        </div>
+                                                        <input type="date" name="fecha_visita"
+                                                               class="form-control form-control-sm sgr-gs-f1 {% if g.fecha_visita %}bg-light{% endif %}"
+                                                               value="{{ g.fecha_visita|date:'Y-m-d' }}"
+                                                               min="{{ g.fecha_ingreso|date:'Y-m-d' }}"
+                                                               max="{{ hoy_iso }}"
+                                                               {% if g.fecha_visita %}readonly data-locked="1"{% endif %}>
+                                                    </div>
+
+                                                    <!-- Etapa 2 -->
+                                                    <div class="mb-3">
+                                                        <div class="d-flex justify-content-between align-items-center mb-1">
+                                                            <label class="form-label small fw-bold text-success mb-0">Etapa 2: Fecha Informe Social</label>
+                                                            {% if g.fecha_informe %}
+                                                                <span class="badge bg-success" style="font-size: 0.66rem;"><i class="bi bi-check-lg me-1"></i>Completada</span>
+                                                            {% elif g.fecha_visita %}
+                                                                <span class="badge bg-warning text-dark" style="font-size: 0.66rem;">Siguiente paso</span>
+                                                            {% else %}
+                                                                <span class="badge bg-secondary" style="font-size: 0.66rem;">Requiere Etapa 1</span>
+                                                            {% endif %}
+                                                        </div>
+                                                        <input type="date" name="fecha_informe"
+                                                               class="form-control form-control-sm sgr-gs-f2 {% if g.fecha_informe %}bg-light{% endif %}"
+                                                               value="{{ g.fecha_informe|date:'Y-m-d' }}"
+                                                               min="{% if g.fecha_visita %}{{ g.fecha_visita|date:'Y-m-d' }}{% else %}{{ g.fecha_ingreso|date:'Y-m-d' }}{% endif %}"
+                                                               max="{{ hoy_iso }}"
+                                                               {% if g.fecha_informe %}readonly data-locked="1"{% elif not g.fecha_visita %}disabled{% endif %}>
+                                                    </div>
+
+                                                    <!-- Etapa 3 -->
+                                                    <div class="mb-3">
+                                                        <div class="d-flex justify-content-between align-items-center mb-1">
+                                                            <label class="form-label small fw-bold text-success mb-0">Etapa 3: Fecha Entrega Beneficio (Cierre)</label>
+                                                            {% if g.fecha_informe %}
+                                                                <span class="badge bg-warning text-dark" style="font-size: 0.66rem;">Último paso · Cierra caso</span>
+                                                            {% else %}
+                                                                <span class="badge bg-secondary" style="font-size: 0.66rem;">Requiere Etapa 2</span>
+                                                            {% endif %}
+                                                        </div>
+                                                        <input type="date" name="fecha_beneficio"
+                                                               class="form-control form-control-sm sgr-gs-f3"
+                                                               value="{{ g.fecha_beneficio|date:'Y-m-d' }}"
+                                                               min="{% if g.fecha_informe %}{{ g.fecha_informe|date:'Y-m-d' }}{% else %}{{ g.fecha_ingreso|date:'Y-m-d' }}{% endif %}"
+                                                               max="{{ hoy_iso }}"
+                                                               {% if not g.fecha_informe %}disabled{% endif %}>
+                                                    </div>
+
+                                                    <!-- Rechazar / No califica (alineado correctamente dentro del borde) -->
+                                                    <div class="border border-danger border-opacity-25 bg-danger bg-opacity-10 rounded p-2 px-3 mb-3">
+                                                        <div class="form-check m-0">
+                                                            <input class="form-check-input sgr-gs-rechazar" type="checkbox" name="rechazar" value="SI" id="rechazar{{ g.id }}">
+                                                            <label class="form-check-label small fw-bold text-danger" for="rechazar{{ g.id }}" style="cursor: pointer;">
+                                                                Rechazar / No Califica (cierra el caso · exige observación)
+                                                            </label>
+                                                        </div>
+                                                    </div>
+
+                                                    <div>
+                                                        <label class="form-label small fw-bold">Observaciones <span class="text-danger d-none sgr-gs-obs-req">*</span></label>
+                                                        <textarea name="observaciones" class="form-control form-control-sm sgr-gs-obs" rows="2" placeholder="Detalle del avance, visita o motivo de rechazo...">{{ g.observaciones }}</textarea>
+                                                    </div>
                                                 </div>
-                                                <div class="mb-3">
-                                                    <label class="form-label small fw-bold text-success">Etapa 3: Fecha Entrega Beneficio</label>
-                                                    <input type="date" name="fecha_beneficio" class="form-control" value="{{ g.fecha_beneficio|date:'Y-m-d' }}">
+                                                <div class="modal-footer bg-light">
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                                    <button type="submit" class="btn-muni py-1 px-3">
+                                                        <i class="bi bi-check-circle-fill"></i> Guardar Avance
+                                                    </button>
                                                 </div>
-                                                <div class="form-check text-danger mb-3 border p-2 rounded">
-                                                    <input class="form-check-input" type="checkbox" name="rechazar" value="SI" id="rechazar{{ g.id }}" {% if g.estado == 'RECHAZADA' %}checked{% endif %}>
-                                                    <label class="form-check-label small fw-bold" for="rechazar{{ g.id }}">Rechazar / No Califica</label>
-                                                </div>
-                                                <div>
-                                                    <label class="form-label small fw-bold">Observaciones</label>
-                                                    <textarea name="observaciones" class="form-control" rows="2">{{ g.observaciones }}</textarea>
-                                                </div>
-                                            </div>
-                                            <div class="modal-footer">
-                                                <button type="submit" class="btn-muni w-100">Guardar Avance</button>
-                                            </div>
-                                        </form>
+                                            </form>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
                             {% else %}
-                            <span class="badge bg-light text-secondary border py-2 px-2 d-block text-wrap" style="font-size: 0.72rem;">
-                                <i class="bi bi-person-lock me-1"></i>Asignado a {{ g.asistente_social.nombre_completo }} · Solo lectura
-                            </span>
+                                <span class="badge bg-light text-secondary border py-2 px-2 d-block text-wrap" style="font-size: 0.72rem;">
+                                    <i class="bi bi-person-lock me-1"></i>Asignado a {{ g.asistente_social.nombre_completo }} · Solo lectura
+                                </span>
                             {% endif %}
                         </td>
                     </tr>
@@ -147,4 +251,81 @@
         </table>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function() {
+    function sincronizarFormularioSocial(form) {
+        if (!form) return;
+        var f1 = form.querySelector('.sgr-gs-f1');
+        var f2 = form.querySelector('.sgr-gs-f2');
+        var f3 = form.querySelector('.sgr-gs-f3');
+        var chkRech = form.querySelector('.sgr-gs-rechazar');
+        var obs = form.querySelector('.sgr-gs-obs');
+        var obsReq = form.querySelector('.sgr-gs-obs-req');
+        var fIngreso = form.dataset.fechaIngreso || '';
+
+        var rechazando = Boolean(chkRech && chkRech.checked);
+
+        if (obs) {
+            obs.required = rechazando;
+            obs.placeholder = rechazando
+                ? 'Indique obligatoriamente el motivo por el cual el caso se rechaza o no califica...'
+                : 'Detalle del avance, visita o informe...';
+        }
+        if (obsReq) {
+            obsReq.classList.toggle('d-none', !rechazando);
+        }
+
+        if (rechazando) {
+            [f1, f2, f3].forEach(function(el) {
+                if (el && el.dataset.locked !== '1') {
+                    el.disabled = true;
+                }
+            });
+            return;
+        }
+
+        if (f1 && f1.dataset.locked !== '1') {
+            f1.disabled = false;
+            if (fIngreso) f1.min = fIngreso;
+        }
+
+        var tieneF1 = Boolean(f1 && f1.value);
+        if (f2 && f2.dataset.locked !== '1') {
+            f2.disabled = !tieneF1;
+            if (!tieneF1) {
+                f2.value = '';
+            } else {
+                f2.min = f1.value;
+            }
+        }
+
+        var tieneF2 = Boolean(tieneF1 && f2 && f2.value);
+        if (f3 && f3.dataset.locked !== '1') {
+            f3.disabled = !tieneF2;
+            if (!tieneF2) {
+                f3.value = '';
+            } else {
+                f3.min = f2.value;
+            }
+        }
+    }
+
+    document.addEventListener('change', function(ev) {
+        var form = ev.target && ev.target.closest ? ev.target.closest('.sgr-form-etapa-social') : null;
+        if (form) sincronizarFormularioSocial(form);
+    });
+
+    document.addEventListener('input', function(ev) {
+        var form = ev.target && ev.target.closest ? ev.target.closest('.sgr-form-etapa-social') : null;
+        if (form) sincronizarFormularioSocial(form);
+    });
+
+    document.addEventListener('DOMContentLoaded', function() {
+        document.querySelectorAll('.sgr-form-etapa-social').forEach(sincronizarFormularioSocial);
+    });
+})();
+</script>
 {% endblock %}

@@ -152,7 +152,11 @@ class Funcionario(models.Model):
 
     @property
     def puede_ver_reportes(self):
-        return self.es_admin or self.es_delegado or self.es_verificador
+        return self.es_admin
+
+    @property
+    def puede_dictaminar(self):
+        return self.es_verificador
 
     @property
     def puede_gestionar_usuarios(self):
@@ -550,7 +554,7 @@ class Actividad(models.Model):
 
     @property
     def bloqueada_edicion(self):
-        return self.estado_verificacion in ['APROBADA_PONDERA', 'APROBADA_NO_PONDERA']
+        return self.estado_verificacion in ['APROBADA_PONDERA', 'APROBADA_NO_PONDERA', 'RECHAZADA', 'ANULADA']
 
     @property
     def porcentaje_avance_seguimiento(self):
@@ -573,7 +577,7 @@ class Actividad(models.Model):
     @property
     def esta_cerrada_o_finalizada(self):
         return (
-            self.estado_verificacion in ['APROBADA_PONDERA', 'APROBADA_NO_PONDERA', 'ANULADA']
+            self.estado_verificacion in ['APROBADA_PONDERA', 'APROBADA_NO_PONDERA', 'RECHAZADA', 'ANULADA']
             or self.estado_tubo == 'CERRADO'
         )
 
@@ -592,6 +596,12 @@ class Actividad(models.Model):
         if self.esta_cerrada_o_finalizada:
             return False
         return self.etapa_seguimiento == 5 or self.esta_vencida
+
+    @property
+    def puede_aprobar_ponderar(self):
+        if self.esta_cerrada_o_finalizada:
+            return False
+        return self.etapa_seguimiento == 5
 
     @property
     def dias_plazo_info(self):

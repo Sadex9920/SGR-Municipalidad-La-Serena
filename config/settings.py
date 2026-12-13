@@ -144,6 +144,11 @@ X_FRAME_OPTIONS = 'SAMEORIGIN'
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
 
+# Límites explícitos anti-DoS por carga excesiva en memoria (acorde al tope de 15 MB por archivo)
+DATA_UPLOAD_MAX_MEMORY_SIZE = 20 * 1024 * 1024   # 20 MB máximo por petición HTTP
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024    # >5 MB se transmite a disco temporal sin saturar RAM
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 1000
+
 if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
@@ -152,3 +157,4 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = 31536000
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
+

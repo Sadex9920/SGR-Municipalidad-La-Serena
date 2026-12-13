@@ -233,19 +233,20 @@
 <div class="row g-4">
     <div class="col-lg-7 animate-fade-up delay-2">
         <div class="muni-card h-100">
-            <div data-tour="dash-metas-detalle" class="pb-1">
+            <div data-tour="dash-metas-detalle" class="pb-2">
             <div class="d-flex justify-content-between align-items-center mb-3">
-                <h6 class="fw-bold mb-0"><i class="bi bi-bar-chart-steps me-2" style="color: var(--muni-crimson);"></i>Detalle de Metas Asignadas (BD Real)</h6>
+                <h6 class="fw-bold mb-0"><i class="bi bi-bar-chart-steps me-2" style="color: var(--muni-crimson);"></i>Detalle de Metas Asignadas</h6>
                 <span class="badge bg-light text-dark border">Tope máx: 120%</span>
             </div>
 
+            <div id="listaDashMetas" data-sgr-paginate="6" data-sgr-label="metas">
             {% for asig in asignaciones_metas %}
-                <div class="mb-3">
-                    <div class="d-flex justify-content-between small mb-1">
+                <div class="mb-3" data-sgr-page-item>
+                    <div class="d-flex justify-content-between small mb-1 gap-2">
                         <span class="fw-semibold">
                             {{ asig.meta.nombre }} · <span class="text-muted">{{ asig.funcionario.nombre_completo }} (Pond: {{ asig.ponderacion }}%)</span>
                         </span>
-                        <span class="fw-bold" style="color: var(--muni-crimson);">
+                        <span class="fw-bold text-nowrap" style="color: var(--muni-crimson);">
                             {{ asig.actividades_aprobadas_count }}/{{ asig.cantidad_objetivo }} ({{ asig.porcentaje_cumplimiento_aplicable }}%)
                         </span>
                     </div>
@@ -256,6 +257,7 @@
             {% empty %}
                 <p class="text-muted small">No hay metas asignadas para los filtros seleccionados.</p>
             {% endfor %}
+            </div>
             </div>
 
             <div data-tour="dash-tabla-tubo" class="pt-1">
@@ -271,14 +273,14 @@
                             <th>Estado</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody id="tablaDashTuboBody" data-sgr-paginate="6" data-sgr-label="registros">
                         {% for item in items_tubo %}
-                            <tr>
-                                <td class="fw-bold">{{ item.codigo }}</td>
+                            <tr data-sgr-page-item>
+                                <td class="fw-bold text-nowrap">{{ item.codigo }}</td>
                                 <td>{{ item.solicitante }}</td>
                                 <td>{{ item.responsable }}</td>
-                                <td>{{ item.fecha_compromiso|date:"d M Y"|default:"Sin fecha" }}</td>
-                                <td>
+                                <td class="text-nowrap">{{ item.fecha_compromiso|date:"d M Y"|default:"Sin fecha" }}</td>
+                                <td class="text-nowrap">
                                     <span class="badge-estado {{ item.clase_badge }}">{{ item.estado_label }}</span>
                                 </td>
                             </tr>
@@ -290,6 +292,7 @@
                     </tbody>
                 </table>
             </div>
+            <div id="paginadorDashTubo"></div>
             </div>
         </div>
     </div>
@@ -303,8 +306,9 @@
             </h6>
             <p class="small text-muted mb-3">Calculado en base al <strong>100%</strong> de las metas asignadas a cada usuario (solo actividades en estado <strong>Aprobada y pondera</strong>).</p>
 
+            <div id="listaDashSemaforo" data-sgr-paginate="6" data-sgr-label="funcionarios">
             {% for item in semaforo_funcionarios %}
-                <div class="d-flex align-items-center justify-content-between p-3 mb-2 rounded-3 border bg-light bg-opacity-50">
+                <div class="d-flex align-items-center justify-content-between p-3 mb-2 rounded-3 border bg-light bg-opacity-50" data-sgr-page-item>
                     <div class="d-flex align-items-center gap-3">
                         <i class="bi bi-person-badge-fill fs-3" style="color: var(--muni-granate);"></i>
                         <div>
@@ -312,7 +316,7 @@
                             <small class="text-muted">{{ item.funcionario.cargo.nombre }} · {{ item.funcionario.delegacion.nombre }} · {{ item.total_ingresos }} actividades · Pond. asignada: {{ item.ponderacion_asignada }}%</small>
                         </div>
                     </div>
-                    <div class="d-flex align-items-center gap-3">
+                    <div class="d-flex align-items-center gap-3 flex-shrink-0">
                         <span class="fw-extrabold fs-5">{{ item.cumplimiento_ponderado }}%</span>
                         <span class="semaforo-dot semaforo-{{ item.color_semaforo }}"></span>
                     </div>
@@ -320,6 +324,7 @@
             {% empty %}
                 <p class="text-muted small text-center py-4">No hay funcionarios con metas asignadas para estos filtros.</p>
             {% endfor %}
+            </div>
         </div>
     </div>
 </div>
@@ -432,5 +437,67 @@
             }
         });
     }
+
+    // Paginación progresiva (máx. 6 + Mostrar más) en Metas, Tubo y Semáforo del Dashboard
+    (function() {
+        const PAGE_SIZE = 6;
+        function inicializarPaginador(container, controlsMount) {
+            if (!container) return;
+            const items = Array.prototype.slice.call(container.querySelectorAll('[data-sgr-page-item]'));
+            if (items.length <= PAGE_SIZE) return;
+
+            let mostrados = PAGE_SIZE;
+            const bar = document.createElement('div');
+            bar.className = 'sgr-show-more-wrap';
+
+            const btnMas = document.createElement('button');
+            btnMas.type = 'button';
+            btnMas.className = 'sgr-show-more-btn';
+
+            const btnMenos = document.createElement('button');
+            btnMenos.type = 'button';
+            btnMenos.className = 'sgr-show-more-btn';
+            btnMenos.style.width = 'auto';
+            btnMenos.style.whiteSpace = 'nowrap';
+            btnMenos.innerHTML = '<i class="bi bi-chevron-up"></i> Mostrar menos';
+
+            function render() {
+                items.forEach(function(el, idx) {
+                    el.style.display = (idx < mostrados) ? '' : 'none';
+                });
+                const restantes = items.length - mostrados;
+                if (restantes > 0) {
+                    const sig = Math.min(PAGE_SIZE, restantes);
+                    btnMas.innerHTML = '<i class="bi bi-plus-circle"></i> Mostrar ' + sig + ' más (quedan ' + restantes + ' de ' + items.length + ')';
+                    btnMas.style.display = 'inline-flex';
+                } else {
+                    btnMas.style.display = 'none';
+                }
+                btnMenos.style.display = (mostrados > PAGE_SIZE) ? 'inline-flex' : 'none';
+            }
+
+            btnMas.addEventListener('click', function() {
+                mostrados = Math.min(items.length, mostrados + PAGE_SIZE);
+                render();
+            });
+            btnMenos.addEventListener('click', function() {
+                mostrados = PAGE_SIZE;
+                render();
+            });
+
+            bar.appendChild(btnMas);
+            bar.appendChild(btnMenos);
+            if (controlsMount) {
+                controlsMount.appendChild(bar);
+            } else {
+                container.insertAdjacentElement('afterend', bar);
+            }
+            render();
+        }
+
+        inicializarPaginador(document.getElementById('listaDashMetas'));
+        inicializarPaginador(document.getElementById('tablaDashTuboBody'), document.getElementById('paginadorDashTubo'));
+        inicializarPaginador(document.getElementById('listaDashSemaforo'));
+    })();
 </script>
 {% endblock %}

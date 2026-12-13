@@ -1,73 +1,270 @@
 {% extends 'base.html' %}
 
 {% block content %}
+<!-- Cabecera Institucional del Dashboard General de Superusuario -->
 <div class="muni-card mb-4 animate-fade-up" data-tour="admin-cabecera">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
         <div>
             <h4 class="fw-bold mb-1" style="color: var(--muni-granate);">
-                <i class="bi bi-shield-lock-fill me-2"></i>Centro de Administración Integral SGR
+                <i class="bi bi-speedometer2 me-2"></i>Dashboard General del Sistema (SGR)
             </h4>
             <small class="text-muted">
-                Dashboard exclusivo de Superusuario — Control integral de tablas maestras, cuentas y registros del sistema (aislado de la operación municipal)
+                Panel técnico de solo lectura con el estado general de la base de datos, cuentas, volumen operativo y seguridad. Use el menú lateral izquierdo para administrar los {{ total_modelos }} módulos.
             </small>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
             <span class="badge bg-light text-dark border px-3 py-2">
-                <i class="bi bi-table me-1 text-danger"></i>{{ total_modelos }} Módulos
+                <i class="bi bi-table me-1 text-danger"></i>{{ total_modelos }} Módulos en Menú
             </span>
             <span class="badge bg-light text-dark border px-3 py-2">
-                <i class="bi bi-database-fill me-1 text-danger"></i>{{ total_registros }} Registros en MySQL
+                <i class="bi bi-database-fill me-1 text-danger"></i>{{ total_registros }} Registros Totales
+            </span>
+            <span class="badge bg-dark text-warning px-3 py-2">
+                <i class="bi bi-shield-lock-fill me-1"></i>Solo Lectura · Monitoreo
             </span>
         </div>
     </div>
 </div>
 
-<div class="row g-4">
-    <!-- Columna Principal: Todos los Modelos por Categoría -->
-    <div class="col-lg-8">
-        <div class="sgr-tour-wrap" data-tour="admin-modelos">
-        {% for categoria, modelos in categorias.items %}
-        <div class="muni-card mb-4 animate-fade-up">
-            <h6 class="fw-bold mb-3 pb-2 border-bottom text-uppercase" style="color: var(--muni-granate); letter-spacing: 0.5px;">
-                {{ categoria }}
-            </h6>
-            <div class="list-group list-group-flush">
-                {% for m in modelos %}
-                <div class="list-group-item px-0 py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <div class="d-flex align-items-center gap-3">
-                        <div class="rounded-3 d-flex align-items-center justify-content-center"
-                             style="width: 38px; height: 38px; background: rgba(158, 27, 42, 0.1); color: var(--muni-crimson);">
-                            <i class="bi {{ m.icono }} fs-5"></i>
-                        </div>
-                        <div>
-                            <a href="{% url 'admin_sgr_list' m.slug %}" class="fw-bold text-decoration-none text-dark">
-                                {{ m.nombre }}
-                            </a>
-                            <div>
-                                <span class="badge bg-light text-secondary border" style="font-size: 0.72rem;">
-                                    {{ m.conteo }} registro{{ m.conteo|pluralize }}
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="d-flex gap-2">
-                        <a href="{% url 'admin_sgr_crear' m.slug %}" class="btn btn-sm btn-outline-success fw-semibold">
-                            <i class="bi bi-plus-lg me-1"></i>Añadir
-                        </a>
-                        <a href="{% url 'admin_sgr_list' m.slug %}" class="btn btn-sm text-white fw-semibold" style="background: var(--muni-granate);">
-                            <i class="bi bi-pencil-square me-1"></i>Administrar
-                        </a>
-                    </div>
-                </div>
-                {% endfor %}
+<!-- Fila Superior: 4 Tarjetas KPI Generales -->
+<div class="row g-3 mb-4 animate-fade-up delay-1">
+    <div class="col-sm-6 col-xl-3">
+        <div class="muni-card muni-card-accent d-flex align-items-center justify-content-between h-100">
+            <div>
+                <span class="text-muted small fw-semibold">Usuarios y Funcionarios</span>
+                <h2 class="fw-extrabold mb-0 mt-1" style="color: var(--muni-crimson);">{{ resumen_cuentas.usuarios_total }}</h2>
+                <small class="text-muted d-block">
+                    {{ resumen_cuentas.funcionarios_activos }} func. activos · {{ resumen_cuentas.superusuarios }} superusuario
+                </small>
             </div>
-        </div>
-        {% endfor %}
+            <div class="kpi-icon-circle"><i class="bi bi-people-fill"></i></div>
         </div>
     </div>
 
-    <!-- Columna Lateral: Acciones Recientes -->
+    <div class="col-sm-6 col-xl-3">
+        <div class="muni-card muni-card-accent d-flex align-items-center justify-content-between h-100">
+            <div>
+                <span class="text-muted small fw-semibold">Catastro Comunitario</span>
+                <h2 class="fw-extrabold mb-0 mt-1 text-dark">{{ resumen_comunidad.vecinos_total }}</h2>
+                <small class="text-muted d-block">
+                    Vecinos · {{ resumen_comunidad.juntas_activas }} JJVV activas · {{ resumen_comunidad.hitos_total }} hitos
+                </small>
+            </div>
+            <div class="kpi-icon-circle"><i class="bi bi-houses-fill"></i></div>
+        </div>
+    </div>
+
+    <div class="col-sm-6 col-xl-3">
+        <div class="muni-card muni-card-accent d-flex align-items-center justify-content-between h-100">
+            <div>
+                <span class="text-muted small fw-semibold">Volumen Operativo</span>
+                <h2 class="fw-extrabold mb-0 mt-1 text-dark">{{ resumen_operacion.volumen_total }}</h2>
+                <small class="text-muted d-block">
+                    {{ resumen_operacion.actividades_total }} act. · {{ resumen_operacion.cartas_total }} cartas · {{ resumen_operacion.sociales_total }} sociales
+                </small>
+            </div>
+            <div class="kpi-icon-circle"><i class="bi bi-kanban-fill"></i></div>
+        </div>
+    </div>
+
+    <div class="col-sm-6 col-xl-3">
+        <div class="muni-card muni-card-accent d-flex align-items-center justify-content-between h-100">
+            <div>
+                <span class="text-muted small fw-semibold">Integridad y Auditoría</span>
+                <h2 class="fw-extrabold mb-0 mt-1 text-success">{{ resumen_seguridad.archivos_sha256 }}</h2>
+                <small class="text-muted d-block">
+                    Sellos SHA-256 · {{ resumen_seguridad.bitacora_total }} eventos bitácora
+                </small>
+            </div>
+            <div class="kpi-icon-circle"><i class="bi bi-fingerprint"></i></div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- Columna Izquierda: Estadísticas Generales del Sistema (Solo Lectura) -->
+    <div class="col-lg-8">
+        <div class="sgr-tour-wrap" data-tour="admin-modelos">
+
+            <!-- 1. Seguridad, Cuentas y Cumplimiento Legal -->
+            <div class="muni-card mb-4 animate-fade-up delay-1">
+                <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                    <h6 class="fw-bold mb-0 text-uppercase" style="color: var(--muni-granate); letter-spacing: 0.4px;">
+                        <i class="bi bi-shield-check me-2"></i>Cuentas, Seguridad y Privacidad (ARCOPB / ANCI)
+                    </h6>
+                    <span class="badge bg-light text-secondary border">Leyes 19.628 · 21.719 · 21.663</span>
+                </div>
+                <div class="row g-2 text-center">
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 border bg-light h-100">
+                            <div class="text-muted" style="font-size: 0.71rem;">Términos Aceptados</div>
+                            <div class="fw-extrabold fs-5 text-success">{{ resumen_cuentas.terminos_aceptados }}/{{ resumen_cuentas.funcionarios_total }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 border bg-light h-100">
+                            <div class="text-muted" style="font-size: 0.71rem;">Cuentas con MFA</div>
+                            <div class="fw-extrabold fs-5" style="color: var(--muni-granate);">{{ resumen_cuentas.mfa_activos }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 border bg-light h-100">
+                            <div class="text-muted" style="font-size: 0.71rem;">Alertas Seg. (24h)</div>
+                            <div class="fw-extrabold fs-5 {% if resumen_seguridad.alertas_24h > 0 %}text-danger{% else %}text-success{% endif %}">{{ resumen_seguridad.alertas_24h }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 border bg-light h-100">
+                            <div class="text-muted" style="font-size: 0.71rem;">Cuentas Bloqueadas</div>
+                            <div class="fw-extrabold fs-5 {% if resumen_cuentas.cuentas_bloqueadas > 0 %}text-danger{% else %}text-dark{% endif %}">{{ resumen_cuentas.cuentas_bloqueadas }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 border bg-light h-100">
+                            <div class="text-muted" style="font-size: 0.71rem;">Clave Pendiente</div>
+                            <div class="fw-extrabold fs-5 text-warning">{{ resumen_cuentas.claves_pendientes }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 border bg-light h-100">
+                            <div class="text-muted" style="font-size: 0.71rem;">Vecinos Bloqueados</div>
+                            <div class="fw-extrabold fs-5 text-warning">{{ resumen_comunidad.vecinos_bloqueados }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 border bg-light h-100">
+                            <div class="text-muted" style="font-size: 0.71rem;">Vecinos Anonimizados</div>
+                            <div class="fw-extrabold fs-5 text-secondary">{{ resumen_comunidad.vecinos_anonimizados }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-2 rounded-3 border bg-light h-100">
+                            <div class="text-muted" style="font-size: 0.71rem;">Alertas / Críticos</div>
+                            <div class="fw-extrabold fs-5 {% if resumen_seguridad.alertas_criticas > 0 %}text-danger{% else %}text-dark{% endif %}">{{ resumen_seguridad.alertas_criticas }}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. Estado Operativo del Sistema -->
+            <div class="muni-card mb-4 animate-fade-up delay-2">
+                <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                    <h6 class="fw-bold mb-0 text-uppercase" style="color: var(--muni-granate); letter-spacing: 0.4px;">
+                        <i class="bi bi-bar-chart-steps me-2"></i>Estado Operativo de Flujos y Planificación
+                    </h6>
+                    <span class="badge bg-light text-secondary border">
+                        {{ resumen_operacion.trimestres_abiertos }} Trimestre(s) abierto(s) · {{ resumen_operacion.metas_asignadas }} Metas activas
+                    </span>
+                </div>
+                <div class="row g-3 small">
+                    <div class="col-md-4">
+                        <div class="p-3 rounded-3 border bg-light bg-opacity-50 h-100">
+                            <div class="fw-bold mb-2" style="color: var(--muni-granate);"><i class="bi bi-list-check me-1"></i>Actividades y Tubo</div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Total registradas</span><strong>{{ resumen_operacion.actividades_total }}</strong></div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Aprobadas y ponderan</span><strong class="text-success">{{ resumen_operacion.actividades_aprobadas }}</strong></div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Pendientes revisión</span><strong class="text-warning">{{ resumen_operacion.actividades_pendientes }}</strong></div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Rechazadas / Anuladas</span><strong class="text-danger">{{ resumen_operacion.actividades_rechazadas }}</strong></div>
+                            <div class="d-flex justify-content-between pt-1"><span class="text-muted">Vencidos en Tubo</span><strong class="text-danger">{{ resumen_operacion.tubo_vencidos }}</strong></div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-3 rounded-3 border bg-light bg-opacity-50 h-100">
+                            <div class="fw-bold mb-2" style="color: var(--muni-granate);"><i class="bi bi-envelope-paper-fill me-1"></i>Cartas y Evidencias</div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Cartas totales</span><strong>{{ resumen_operacion.cartas_total }}</strong></div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Formato PDF (SHA-256)</span><strong>{{ resumen_operacion.cartas_pdf }}</strong></div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Formato Carta Escrita</span><strong>{{ resumen_operacion.cartas_escritas }}</strong></div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Evidencias adjuntas</span><strong>{{ resumen_seguridad.evidencias_total }}</strong></div>
+                            <div class="d-flex justify-content-between pt-1"><span class="text-muted">Selladas SHA-256</span><strong class="text-success">{{ resumen_seguridad.evidencias_selladas }}</strong></div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-3 rounded-3 border bg-light bg-opacity-50 h-100">
+                            <div class="fw-bold mb-2" style="color: var(--muni-granate);"><i class="bi bi-heart-pulse-fill me-1"></i>Sociales y Auditoría</div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Gestiones Sociales</span><strong>{{ resumen_operacion.sociales_total }}</strong></div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Beneficio entregado</span><strong class="text-success">{{ resumen_operacion.sociales_entregadas }}</strong></div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Casos en curso</span><strong class="text-primary">{{ resumen_operacion.sociales_en_curso }}</strong></div>
+                            <div class="d-flex justify-content-between py-1 border-bottom"><span class="text-muted">Eventos Bitácora</span><strong>{{ resumen_seguridad.bitacora_total }}</strong></div>
+                            <div class="d-flex justify-content-between pt-1"><span class="text-muted">Historial Tubo</span><strong>{{ resumen_seguridad.historial_tubo_total }}</strong></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Distribución por Delegación Municipal -->
+            <div class="muni-card mb-4 animate-fade-up delay-2">
+                <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                    <h6 class="fw-bold mb-0 text-uppercase" style="color: var(--muni-granate); letter-spacing: 0.4px;">
+                        <i class="bi bi-building-fill me-2"></i>Distribución por Delegación Municipal ({{ delegaciones_resumen|length }})
+                    </h6>
+                    <span class="badge bg-light text-secondary border">Catálogo Oficial La Serena</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table-muni">
+                        <thead>
+                            <tr>
+                                <th>Delegación</th>
+                                <th class="text-center">Territorios</th>
+                                <th class="text-center">Funcionarios</th>
+                                <th class="text-center">Vecinos</th>
+                                <th class="text-center">JJVV</th>
+                                <th class="text-center">Actividades</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for d in delegaciones_resumen %}
+                            <tr>
+                                <td>
+                                    <span class="fw-bold text-dark">{{ d.nombre }}</span>
+                                    <small class="text-muted ms-1">({{ d.codigo }})</small>
+                                </td>
+                                <td class="text-center"><span class="badge bg-light text-dark border">{{ d.territorios }}</span></td>
+                                <td class="text-center fw-semibold">{{ d.funcionarios }}</td>
+                                <td class="text-center">{{ d.vecinos }}</td>
+                                <td class="text-center">{{ d.juntas }}</td>
+                                <td class="text-center fw-bold" style="color: var(--muni-crimson);">{{ d.actividades }}</td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="6" class="text-center text-muted py-3">Sin delegaciones registradas.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 4. Inventario General de Tablas en Base de Datos (Solo Lectura, sin botones duplicados) -->
+            <div class="muni-card animate-fade-up delay-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+                    <h6 class="fw-bold mb-0 text-uppercase" style="color: var(--muni-granate); letter-spacing: 0.4px;">
+                        <i class="bi bi-database-fill-check me-2"></i>Inventario General de Base de Datos ({{ total_modelos }} Tablas)
+                    </h6>
+                    <small class="text-muted">Para crear o editar registros, seleccione el módulo en el menú lateral</small>
+                </div>
+                <div class="row g-3">
+                    {% for categoria, modelos in categorias.items %}
+                    <div class="col-md-6">
+                        <div class="p-3 rounded-3 border bg-light bg-opacity-50 h-100">
+                            <div class="small fw-bold text-uppercase mb-2 pb-1 border-bottom" style="color: var(--muni-granate); font-size: 0.72rem; letter-spacing: 0.5px;">
+                                {{ categoria }}
+                            </div>
+                            {% for m in modelos %}
+                            <div class="d-flex justify-content-between align-items-center py-1 small {% if not forloop.last %}border-bottom border-light{% endif %}">
+                                <span class="text-dark">
+                                    <i class="bi {{ m.icono }} me-2" style="color: var(--muni-crimson);"></i>{{ m.nombre }}
+                                    {% if m.inmutable %}<i class="bi bi-lock-fill text-muted ms-1" style="font-size: 0.7rem;" title="Inmutable por ley"></i>{% endif %}
+                                </span>
+                                <span class="badge bg-white text-dark border fw-bold">{{ m.conteo }}</span>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Columna Derecha: Feed en Vivo de Acciones Recientes del Sistema -->
     <div class="col-lg-4">
         <div class="muni-card animate-fade-up delay-1" data-tour="admin-recientes">
             <h6 class="fw-bold mb-3 pb-2 border-bottom" style="color: var(--muni-granate);">
@@ -76,15 +273,29 @@
             <div class="d-flex flex-column gap-2">
                 {% for act in acciones_recientes %}
                 <div class="p-2 rounded-3 border bg-light bg-opacity-50 small">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <span class="badge bg-dark" style="font-size: 0.68rem;">{{ act.modulo }}</span>
-                        <small class="text-muted" style="font-size: 0.7rem;">{{ act.fecha_hora|date:"d/m H:i" }}</small>
+                    <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
+                        <div class="d-flex align-items-center gap-1 flex-wrap">
+                            {% if act.nivel == 'CRITICO' %}
+                                <span class="badge bg-danger" style="font-size: 0.64rem;">CRÍTICO</span>
+                            {% elif act.nivel == 'ALERTA' %}
+                                <span class="badge bg-warning text-dark" style="font-size: 0.64rem;">ALERTA</span>
+                            {% elif act.nivel == 'ADVERTENCIA' %}
+                                <span class="badge bg-info text-dark" style="font-size: 0.64rem;">AVISO</span>
+                            {% endif %}
+                            <span class="badge bg-dark" style="font-size: 0.68rem;">{{ act.modulo }}</span>
+                        </div>
+                        <small class="text-muted text-nowrap" style="font-size: 0.7rem;">{{ act.fecha_hora|date:"d/m H:i" }}</small>
                     </div>
                     <div class="fw-semibold text-dark">{{ act.accion }}</div>
-                    <div class="text-muted" style="font-size: 0.76rem;">{{ act.detalle|truncatechars:85 }}</div>
-                    <small class="text-secondary" style="font-size: 0.72rem;">
-                        <i class="bi bi-person me-1"></i>{{ act.autor_display }}
-                    </small>
+                    <div class="text-muted" style="font-size: 0.76rem;">{{ act.detalle|truncatechars:90 }}</div>
+                    <div class="d-flex justify-content-between align-items-center mt-1">
+                        <small class="text-secondary text-truncate" style="font-size: 0.72rem;">
+                            <i class="bi bi-person me-1"></i>{{ act.autor_display }}
+                        </small>
+                        {% if act.ip_origen %}
+                            <small class="text-muted ms-2 text-nowrap" style="font-size: 0.68rem;">{{ act.ip_origen }}</small>
+                        {% endif %}
+                    </div>
                 </div>
                 {% empty %}
                 <p class="text-muted small text-center py-3">No hay acciones registradas todavía.</p>

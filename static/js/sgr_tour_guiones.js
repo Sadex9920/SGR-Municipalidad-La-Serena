@@ -1372,13 +1372,13 @@
         // CENTRO DE ADMINISTRACIÓN INTEGRAL (SUPERUSER)
         // ---------------------------------------------------------------------
         admin_sgr_home: {
-            titulo: 'Recorrido Completo: Centro de Administración Integral',
+            titulo: 'Recorrido Completo: Dashboard General del Sistema',
             steps: [
                 {
                     element: '[data-tour="admin-cabecera"]',
                     popover: {
-                        title: 'Panel Exclusivo de Administración Total',
-                        description: 'Acceso reservado para Superusuario / Desarrollador. Muestra el total de módulos administrables y registros almacenados en MariaDB.',
+                        title: 'Dashboard Técnico de Solo Lectura',
+                        description: 'Acceso reservado para Superusuario. Resume en vivo el total de usuarios, catastro comunitario, volumen operativo, seguridad y registros almacenados en base de datos.',
                         side: 'bottom',
                         align: 'start'
                     }
@@ -1386,9 +1386,9 @@
                 {
                     element: '[data-tour="admin-modelos"]',
                     popover: {
-                        title: 'Tablas Maestras y Modelos por Categoría',
+                        title: 'Métricas del Sistema e Inventario de Base de Datos',
                         description:
-                            'Aquí administra todas las tablas maestras (Delegaciones, Territorios, Cargos, Roles, Metas, <strong>Trimestres con cierre/reapertura</strong>) y registros del sistema con accesos directos a <strong>Añadir</strong> y <strong>Administrar</strong>.',
+                            'Muestra el estado de cuentas, seguridad (ARCOPB/ANCI), avance operativo, distribución por las 7 delegaciones y conteo por tabla. Para crear, editar o administrar cualquiera de los <strong>22 módulos</strong>, utilice el <strong>menú lateral izquierdo</strong>.',
                         side: 'right',
                         align: 'start'
                     }
@@ -1397,7 +1397,7 @@
                     element: '[data-tour="admin-recientes"]',
                     popover: {
                         title: 'Monitor de Acciones Recientes',
-                        description: 'Feed en vivo con los últimos eventos registrados en la bitácora del sistema para supervisar cambios recientes.',
+                        description: 'Feed en vivo con los últimos eventos registrados en la bitácora del sistema (incluyendo acciones del Superusuario e IP de origen).',
                         side: 'left',
                         align: 'start'
                     }
@@ -1744,3 +1744,5 @@
         MAPA_URL_A_TOUR: MAPA_URL_A_TOUR
     };
 })(window);
+
+

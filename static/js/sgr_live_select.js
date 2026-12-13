@@ -12,6 +12,62 @@
             .trim();
     }
 
+    function esOpcionFiltroTodos(opt) {
+        if (!opt || opt.value !== '') return false;
+        var norm = normalizarTexto(opt.textContent);
+        return /^tod[oa]s(\s|$)/.test(norm);
+    }
+
+    function esOpcionPlaceholder(opt) {
+        if (!opt) return false;
+        if (opt.value === '' && !esOpcionFiltroTodos(opt)) {
+            return true;
+        }
+        return false;
+    }
+
+    function esTextoGenericoOIngles(textoLimpio) {
+        var norm = normalizarTexto(textoLimpio);
+        if (!norm) return true;
+        if (/^[-–—_.]+$/.test(norm)) return true;
+        if (
+            norm === 'select an option' ||
+            norm === 'select option' ||
+            norm === 'select' ||
+            norm === 'choose an option' ||
+            norm === 'choose option' ||
+            norm === 'choose' ||
+            norm === 'none' ||
+            norm.indexOf('select an option') !== -1 ||
+            norm.indexOf('choose an option') !== -1
+        ) {
+            return true;
+        }
+        return false;
+    }
+
+    function limpiarTextoPlaceholder(textoRaw, placeholderBusqueda) {
+        var limpio = (textoRaw || '')
+            .toString()
+            .replace(/^[\s\-–—]+|[\s\-–—]+$/g, '')
+            .trim();
+
+        if (!esTextoGenericoOIngles(limpio)) {
+            return limpio;
+        }
+
+        if (placeholderBusqueda) {
+            var pb = placeholderBusqueda.toString().trim();
+            if (/^buscar\s+/i.test(pb)) {
+                return pb.replace(/^buscar\s+/i, 'Seleccionar ');
+            }
+            if (!/^escribir\s+/i.test(pb)) {
+                return pb;
+            }
+        }
+        return 'Seleccione una opción...';
+    }
+
     function crearTextoResaltado(textoOriginal, terminoNorm) {
         var frag = document.createDocumentFragment();
         if (!terminoNorm) {
@@ -58,13 +114,27 @@
         select.dataset.sgrLsInit = '1';
 
         var extra = opcionesExtra || {};
-        var placeholderBusqueda = extra.placeholder || select.dataset.placeholder || 'Escribir nombre para buscar...';
+        var placeholderBusqueda = extra.placeholder || select.dataset.placeholder || 'Escribir para buscar...';
         var pageSize = parseInt(extra.pageSize || select.dataset.pageSize || DEFAULT_PAGE_SIZE, 10);
         if (!pageSize || pageSize < 1) pageSize = DEFAULT_PAGE_SIZE;
 
-        var tieneOpcionVacia = Array.prototype.some.call(select.options, function (opt) {
-            return opt.value === '';
+        var opcionVacia = null;
+        Array.prototype.forEach.call(select.options, function (opt) {
+            if (opt.value === '' && !opcionVacia) {
+                opcionVacia = opt;
+            }
         });
+        var tieneOpcionVacia = Boolean(opcionVacia);
+        var esFiltroTodos = esOpcionFiltroTodos(opcionVacia);
+
+        // Sanear en el <select> nativo cualquier texto en inglés o guiones decorativos
+        if (opcionVacia && !esFiltroTodos) {
+            opcionVacia.textContent = limpiarTextoPlaceholder(opcionVacia.textContent, placeholderBusqueda);
+        }
+
+        var textoPlaceholderTrigger = esFiltroTodos
+            ? opcionVacia.textContent.trim()
+            : limpiarTextoPlaceholder(opcionVacia ? opcionVacia.textContent : '', placeholderBusqueda);
 
         var wrap = document.createElement('div');
         wrap.className = 'sgr-ls-wrap';
@@ -97,9 +167,9 @@
 
         var clearBtn = document.createElement('span');
         clearBtn.className = 'sgr-ls-clear';
-        clearBtn.title = 'Quitar filtro';
+        clearBtn.title = esFiltroTodos ? 'Quitar filtro' : 'Limpiar selección';
         clearBtn.setAttribute('role', 'button');
-        clearBtn.setAttribute('aria-label', 'Quitar filtro');
+        clearBtn.setAttribute('aria-label', clearBtn.title);
         clearBtn.innerHTML = '<i class="bi bi-x"></i>';
         clearBtn.style.display = 'none';
         actionsSpan.appendChild(clearBtn);
@@ -145,12 +215,12 @@
 
         function actualizarTextoTrigger() {
             var optSel = select.options[select.selectedIndex];
-            var txt = optSel ? optSel.textContent.trim() : '';
-            labelSpan.textContent = txt || placeholderBusqueda;
-            if (!select.value) {
+            if (!select.value || !optSel || esOpcionPlaceholder(optSel)) {
+                labelSpan.textContent = textoPlaceholderTrigger;
                 labelSpan.classList.add('is-placeholder');
                 clearBtn.style.display = 'none';
             } else {
+                labelSpan.textContent = optSel.textContent.trim();
                 labelSpan.classList.remove('is-placeholder');
                 clearBtn.style.display = tieneOpcionVacia ? 'inline-flex' : 'none';
             }
@@ -190,6 +260,10 @@
             activeIndex = -1;
 
             Array.prototype.forEach.call(select.options, function (opt) {
+                // Excluir textos de fondo / placeholders vacíos y opciones deshabilitadas del menú desplegable
+                if (esOpcionPlaceholder(opt) || opt.disabled || opt.hidden) {
+                    return;
+                }
                 var texto = opt.textContent.trim();
                 var textoNorm = normalizarTexto(texto);
                 if (!termNorm || textoNorm.indexOf(termNorm) !== -1) {
@@ -204,7 +278,9 @@
             if (!totalCoincidencias) {
                 var emptyLi = document.createElement('li');
                 emptyLi.className = 'sgr-ls-empty';
-                emptyLi.textContent = 'Sin coincidencias para "' + termino.trim() + '"';
+                emptyLi.textContent = termino.trim()
+                    ? ('Sin coincidencias para "' + termino.trim() + '"')
+                    : 'No hay opciones disponibles';
                 listEl.appendChild(emptyLi);
                 return;
             }
@@ -295,6 +371,7 @@
         function seleccionarValor(nuevoValor) {
             var cambio = (select.value !== nuevoValor);
             select.value = nuevoValor;
+            trigger.classList.remove('is-invalid');
             actualizarTextoTrigger();
             cerrar();
             if (cambio) {
@@ -334,6 +411,10 @@
             wrap: wrap,
             actualizar: actualizarTextoTrigger
         };
+
+        select.addEventListener('invalid', function () {
+            trigger.classList.add('is-invalid');
+        });
 
         trigger.addEventListener('click', function (ev) {
             if (ev.target.closest('.sgr-ls-clear')) {
@@ -384,6 +465,23 @@
 
         actualizarTextoTrigger();
         return api;
+    }
+
+    // Sanear también cualquier <select> nativo (sin SGRLiveSelect) para eliminar textos en inglés
+    // y evitar que un placeholder vacío sea seleccionable en campos obligatorios
+    function sanearSelectsNativosEnEspanol() {
+        document.querySelectorAll('select').forEach(function (sel) {
+            if (sel.dataset.sgrLsInit === '1') return;
+            Array.prototype.forEach.call(sel.options, function (opt) {
+                if (esOpcionPlaceholder(opt)) {
+                    opt.textContent = limpiarTextoPlaceholder(opt.textContent, sel.dataset.placeholder || '');
+                    if (sel.required) {
+                        opt.disabled = true;
+                        opt.hidden = true;
+                    }
+                }
+            });
+        });
     }
 
     // Filtro en vivo instantáneo para tablas y listas de tarjetas
@@ -531,6 +629,8 @@
         document.querySelectorAll('select[data-sgr-live-select]').forEach(function (sel) {
             inicializarLiveSelect(sel);
         });
+        // Ejecutar después de otros DOMContentLoaded que inicialicen SGRLiveSelect manualmente
+        setTimeout(sanearSelectsNativosEnEspanol, 0);
         inicializarFiltrosEnVivoDom();
     });
 })();

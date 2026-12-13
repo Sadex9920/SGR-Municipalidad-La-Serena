@@ -59,6 +59,11 @@
     box-shadow: 0 0 0 0.2rem rgba(165, 28, 48, 0.18);
 }
 
+.sgr-ls-trigger.is-invalid {
+    border-color: #DC2626;
+    box-shadow: 0 0 0 0.18rem rgba(220, 38, 38, 0.16);
+}
+
 .sgr-ls-trigger-left {
     display: flex;
     align-items: center;
@@ -81,7 +86,7 @@
 }
 
 .sgr-ls-label.is-placeholder {
-    color: #475569;
+    color: #94A3B8;
     font-weight: 400;
 }
 

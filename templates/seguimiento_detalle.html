@@ -178,18 +178,24 @@
         </div>
 
         <!-- Etapa 5 -->
-        <div class="timeline-node {% if actividad.esta_cerrada_o_finalizada %}done{% elif actividad.etapa_seguimiento == 5 %}current{% endif %}">
-            <div class="timeline-circle">{% if actividad.esta_cerrada_o_finalizada %}✓{% else %}5{% endif %}</div>
+        <div class="timeline-node {% if actividad.estado_verificacion == 'APROBADA_PONDERA' or actividad.estado_verificacion == 'APROBADA_NO_PONDERA' %}done{% elif actividad.esta_cerrada_o_finalizada %}border-danger bg-danger bg-opacity-10{% elif actividad.etapa_seguimiento == 5 %}current{% endif %}">
+            <div class="timeline-circle" {% if actividad.estado_verificacion == 'RECHAZADA' or actividad.estado_verificacion == 'ANULADA' %}style="background:#dc2626;color:#fff;"{% endif %}>
+                {% if actividad.estado_verificacion == 'APROBADA_PONDERA' or actividad.estado_verificacion == 'APROBADA_NO_PONDERA' %}✓{% elif actividad.estado_verificacion == 'RECHAZADA' or actividad.estado_verificacion == 'ANULADA' %}✕{% else %}5{% endif %}
+            </div>
             <div class="small fw-bold text-uppercase text-muted" style="font-size: 0.68rem;">Salida</div>
             <div class="fw-bold small mb-1">Finalizar / Cierre</div>
-            <div class="badge bg-light text-dark border mb-2">{{ actividad.fecha_etapa_5|date:"d-m-Y"|default:"Pendiente" }}</div>
+            <div class="badge bg-light text-dark border mb-2">{{ actividad.fecha_etapa_5|default:actividad.fecha_cierre|date:"d-m-Y"|default:"Pendiente" }}</div>
             <div class="text-muted" style="font-size: 0.74rem;">
-                {% if actividad.esta_cerrada_o_finalizada %}
+                {% if actividad.estado_verificacion == 'APROBADA_PONDERA' %}
                     Cierre aprobado · Suma {{ actividad.aporte_meta_porcentaje }}% a la meta
+                {% elif actividad.estado_verificacion == 'APROBADA_NO_PONDERA' %}
+                    Aprobada y cerrada (No pondera en meta)
+                {% elif actividad.estado_verificacion == 'RECHAZADA' or actividad.estado_verificacion == 'ANULADA' %}
+                    Cerrada como {{ actividad.get_estado_verificacion_display }} en Verificación
                 {% elif actividad.etapa_seguimiento == 5 %}
-                    Etapa 4 aprobada · Pendiente cierre final del Verificador
+                    Etapa 4 aprobada · Pendiente dictamen final en Verificación
                 {% else %}
-                    Aprobación final por Verificador para sumar a la meta
+                    Dictamen y cierre exclusivo del Verificador en Verificación
                 {% endif %}
             </div>
         </div>
@@ -205,11 +211,18 @@
             </h6>
 
             {% if actividad.esta_cerrada_o_finalizada %}
-                <div class="alert alert-success border-0 mb-0">
-                    <div class="fw-bold"><i class="bi bi-check-circle-fill me-1"></i>Solicitud Finalizada ({{ actividad.get_estado_verificacion_display }})</div>
+                <div class="alert {% if actividad.estado_verificacion == 'RECHAZADA' or actividad.estado_verificacion == 'ANULADA' %}alert-danger{% elif actividad.estado_verificacion == 'APROBADA_NO_PONDERA' %}alert-info{% else %}alert-success{% endif %} border-0 mb-0">
+                    <div class="fw-bold">
+                        <i class="bi {% if actividad.estado_verificacion == 'RECHAZADA' or actividad.estado_verificacion == 'ANULADA' %}bi-x-circle-fill{% else %}bi-check-circle-fill{% endif %} me-1"></i>
+                        Solicitud Cerrada ({{ actividad.get_estado_verificacion_display }})
+                    </div>
                     <div class="small mt-1">
-                        Cerrada el {{ actividad.fecha_etapa_5|default:actividad.fecha_cierre|date:"d/m/Y" }} por {{ actividad.verificado_por.nombre_completo|default:"Verificador" }}.
-                        {% if actividad.obs_etapa_5 %}<br><strong>Observación:</strong> {{ actividad.obs_etapa_5 }}{% endif %}
+                        Cerrada el {{ actividad.fecha_etapa_5|default:actividad.fecha_cierre|date:"d/m/Y"|default:"-" }} por {{ actividad.verificado_por.nombre_completo|default:"Verificador" }}.
+                        {% if actividad.observacion_verificador %}
+                            <br><strong>Observación del Verificador:</strong> {{ actividad.observacion_verificador }}
+                        {% elif actividad.obs_etapa_5 %}
+                            <br><strong>Observación:</strong> {{ actividad.obs_etapa_5 }}
+                        {% endif %}
                     </div>
                 </div>
 
@@ -298,41 +311,28 @@
                 {% endif %}
 
             {% elif actividad.etapa_seguimiento == 4 or actividad.etapa_seguimiento == 5 %}
-                {% if puede_cerrar_etapa_5 %}
-                    <form method="post" action="{% url 'seguimiento_avanzar' actividad.id %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="accion" value="etapa_5">
-                        <div class="alert alert-info border-0 small mb-3">
-                            <strong>Etapa 5 · Salida / Cierre Definitivo:</strong> Al finalizar esta etapa, la solicitud quedará aprobada, cerrada y sumará <strong>{{ actividad.aporte_meta_porcentaje }}%</strong> a la meta del funcionario.
+                {% if es_verificador_exclusivo %}
+                    <div class="alert alert-info border-0 small mb-0">
+                        <div class="fw-bold"><i class="bi bi-patch-check-fill me-1"></i>Dictamen y Cierre Exclusivos en Verificación</div>
+                        <div class="mt-1 mb-2">
+                            {% if actividad.etapa_seguimiento == 5 %}
+                                La evidencia de Etapa 4 ya fue aprobada. Emita el dictamen y cierre final desde la <strong>Bandeja de Verificación</strong>.
+                            {% else %}
+                                Revise y apruebe las evidencias y emita el dictamen correspondiente directamente en la <strong>Bandeja de Verificación</strong>.
+                            {% endif %}
                         </div>
-                        <div class="mb-2">
-                            <label class="form-label small fw-bold">Fecha de Cierre</label>
-                            <input type="date" name="fecha_etapa" value="{{ hoy_iso }}" class="form-control form-control-sm" required>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold">Observación de Cierre / Verificador</label>
-                            <textarea name="observacion" rows="2" class="form-control form-control-sm" placeholder="Ej: Evidencia antes y después conforme. Se cierra solicitud."></textarea>
-                        </div>
-                        <button type="submit" class="btn btn-success w-100 fw-bold">
-                            <i class="bi bi-patch-check-fill me-1"></i>Finalizar, Cerrar y Sumar a la Meta (Etapa 5)
-                        </button>
-                    </form>
-                {% elif request.user.is_superuser or request.user.funcionario.puede_verificar %}
-                    <div class="alert alert-warning border-0 small mb-0">
-                        <div class="fw-bold"><i class="bi bi-patch-exclamation-fill me-1"></i>Falta aprobar la evidencia de Etapa 4</div>
-                        <div class="mt-1 mb-2">Para avanzar a <strong>Etapa 5</strong> y habilitar el cierre definitivo, apruebe primero la evidencia terminada desde la Bandeja del Verificador.</div>
-                        <a href="{% url 'bandeja_verificacion' %}" class="btn btn-sm text-white fw-semibold" style="background: var(--muni-crimson);">
-                            <i class="bi bi-patch-check-fill me-1"></i>Ir a Bandeja del Verificador
+                        <a href="{% url 'bandeja_verificacion' %}?q={{ actividad.codigo }}&estado=TODOS" class="btn btn-sm text-white fw-semibold" style="background: var(--muni-crimson);">
+                            <i class="bi bi-patch-check-fill me-1"></i>Ir a Verificación ({{ actividad.codigo }})
                         </a>
                     </div>
                 {% else %}
                     <div class="alert alert-warning border-0 small mb-0">
-                        <div class="fw-bold"><i class="bi bi-hourglass-split me-1"></i>Esperando Revisión del Verificador</div>
+                        <div class="fw-bold"><i class="bi bi-hourglass-split me-1"></i>Esperando Dictamen del Verificador</div>
                         <div class="mt-1">
                             {% if actividad.etapa_seguimiento == 5 %}
-                                La evidencia de Etapa 4 ya fue aprobada. La actividad está en <strong>Etapa 5</strong> esperando el dictamen y cierre final del Verificador.
+                                La evidencia de Etapa 4 fue aprobada. El cierre definitivo (Etapa 5) es exclusivo del <strong>Verificador</strong> desde la Bandeja de Verificación.
                             {% else %}
-                                Ya completaste hasta la Etapa 4 con la evidencia del trabajo terminado. Ahora el <strong>Verificador</strong> revisará la evidencia para pasarla a Etapa 5 y realizar el cierre final.
+                                Se completó hasta la Etapa 4 con la evidencia del trabajo terminado. El <strong>Verificador</strong> revisará los respaldos y emitirá el dictamen final desde la Bandeja de Verificación.
                             {% endif %}
                         </div>
                     </div>

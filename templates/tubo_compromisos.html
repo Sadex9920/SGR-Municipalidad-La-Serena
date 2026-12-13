@@ -119,15 +119,65 @@
                             {% endif %}
                         </td>
                         <td style="min-width: 330px;">
-                            {% if c.estado_verificacion == 'APROBADA_PONDERA' and c.estado_tubo == 'CERRADO' %}
-                                <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 py-2 px-3">
-                                    <i class="bi bi-lock-fill me-1"></i>Validado, Ponderado y Cerrado{% if c.fecha_cierre %} ({{ c.fecha_cierre|date:"d/m/Y" }}){% endif %}
+                            {% if c.esta_cerrada_o_finalizada %}
+                                <span class="badge {% if c.estado_verificacion == 'RECHAZADA' or c.estado_verificacion == 'ANULADA' %}bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25{% else %}bg-success bg-opacity-10 text-success border border-success border-opacity-25{% endif %} py-2 px-3">
+                                    <i class="bi bi-lock-fill me-1"></i>{{ c.get_estado_verificacion_display }} · Cerrado{% if c.fecha_cierre %} ({{ c.fecha_cierre|date:"d/m/Y" }}){% endif %}
                                 </span>
+                            {% elif c.esta_vencida %}
+                                {% if puede_reasignar_tubo %}
+                                <form method="post" action="{% url 'cambiar_estado_compromiso' c.id %}" class="d-flex flex-column gap-1">
+                                    {% csrf_token %}
+                                    <small class="text-danger fw-semibold" style="font-size: 0.7rem;">
+                                        <i class="bi bi-exclamation-octagon-fill me-1"></i>Compromiso Vencido · Solo reasignación (dictamen en Verificación)
+                                    </small>
+                                    <select name="nuevo_responsable" class="form-select form-select-sm"
+                                            data-sgr-live-select="true"
+                                            data-placeholder="Reasignar a otro funcionario..."
+                                            title="Reasignar responsable">
+                                        {% for f in funcionarios_tubo %}
+                                            <option value="{{ f.id }}" {% if c.responsable_tubo_id == f.id %}selected{% endif %}>{{ f.nombre_completo }}</option>
+                                        {% endfor %}
+                                    </select>
+                                    <div class="d-flex gap-1">
+                                        <input type="text" name="observacion" class="form-control form-control-sm" placeholder="Motivo de reasignación..." required>
+                                        <button type="submit" class="btn btn-sm btn-outline-danger fw-semibold text-nowrap">Reasignar</button>
+                                    </div>
+                                </form>
+                                {% else %}
+                                <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 py-2 px-3 text-wrap text-start">
+                                    <i class="bi bi-exclamation-octagon-fill me-1"></i>Compromiso Vencido · Bloqueado (dictamen en Verificación)
+                                </span>
+                                {% endif %}
+                            {% elif c.estado_tubo == 'REALIZADO' %}
+                                {% if puede_reasignar_tubo %}
+                                <form method="post" action="{% url 'cambiar_estado_compromiso' c.id %}" class="d-flex flex-column gap-1">
+                                    {% csrf_token %}
+                                    <small class="text-success fw-semibold" style="font-size: 0.7rem;">
+                                        <i class="bi bi-check2-circle me-1"></i>Realizado (Etapa 4) · En espera de Verificación (solo reasignación)
+                                    </small>
+                                    <select name="nuevo_responsable" class="form-select form-select-sm"
+                                            data-sgr-live-select="true"
+                                            data-placeholder="Reasignar a otro funcionario..."
+                                            title="Reasignar responsable">
+                                        {% for f in funcionarios_tubo %}
+                                            <option value="{{ f.id }}" {% if c.responsable_tubo_id == f.id %}selected{% endif %}>{{ f.nombre_completo }}</option>
+                                        {% endfor %}
+                                    </select>
+                                    <div class="d-flex gap-1">
+                                        <input type="text" name="observacion" class="form-control form-control-sm" placeholder="Motivo de reasignación..." required>
+                                        <button type="submit" class="btn btn-sm btn-outline-danger fw-semibold text-nowrap">Reasignar</button>
+                                    </div>
+                                </form>
+                                {% else %}
+                                <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 py-2 px-3 text-wrap text-start">
+                                    <i class="bi bi-hourglass-split me-1"></i>Trabajo Realizado · En espera de Verificación
+                                </span>
+                                {% endif %}
                             {% elif c.responsable_tubo_id == func_actual_id %}
                                 <form method="post" action="{% url 'cambiar_estado_compromiso' c.id %}" class="sgr-tubo-inline-form">
                                     {% csrf_token %}
-                                    <select name="nuevo_estado" class="form-select form-select-sm" title="Estado del Tubo">
-                                        {% for cod, label in estados_tubo %}
+                                    <select name="nuevo_estado" class="form-select form-select-sm" title="Estado operativo del Tubo">
+                                        {% for cod, label in estados_tubo_operativos %}
                                             <option value="{{ cod }}" {% if c.estado_tubo == cod %}selected{% endif %}>{{ label }}</option>
                                         {% endfor %}
                                     </select>

@@ -10,12 +10,12 @@
     <!-- Bootstrap Icons -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
     <!-- Nuestro CSS Institucional Granate y Blanco -->
-    <link rel="stylesheet" href="{% static 'css/municipalidad.css' %}?v=20261210a">
+    <link rel="stylesheet" href="{% static 'css/municipalidad.css' %}?v=20261213a">
     <!-- Driver.js + Estilos Tour Virtual SGR -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.css">
     <link rel="stylesheet" href="{% static 'css/sgr_tour.css' %}?v=20261210a">
     <!-- Buscador en Vivo SGR (Filtros y Tablas KPI) -->
-    <link rel="stylesheet" href="{% static 'css/sgr_live_select.css' %}?v=20261205b">
+    <link rel="stylesheet" href="{% static 'css/sgr_live_select.css' %}?v=20261213b">
     <!-- Rediseño Responsivo Móvil SGR (< 992px) -->
     <link rel="stylesheet" href="{% static 'css/sgr_mobile.css' %}?v=20261207c">
     {% if sgr_session_guard_json %}
@@ -104,7 +104,7 @@
             <li>
                 <a href="{% url 'admin_sgr_home' %}" class="sidebar-link {% if request.resolver_match.url_name == 'admin_sgr_home' %}active{% endif %}">
                     <i class="bi bi-speedometer2"></i>
-                    <span>Centro de Administración</span>
+                    <span>Dashboard General</span>
                 </a>
             </li>
 
@@ -171,6 +171,18 @@
                     <span>Asignación de Metas</span>
                 </a>
             </li>
+            <li>
+                <a href="{% url 'admin_sgr_list' 'tipos-atencion' %}" class="sidebar-link {% if slug == 'tipos-atencion' %}active{% endif %}">
+                    <i class="bi bi-tags-fill"></i>
+                    <span>Tipos de Atención</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'admin_sgr_list' 'subtipos-atencion' %}" class="sidebar-link {% if slug == 'subtipos-atencion' %}active{% endif %}">
+                    <i class="bi bi-tag-fill"></i>
+                    <span>Subtipos de Atención</span>
+                </a>
+            </li>
 
             <li class="sidebar-section-label">Registros y Operación</li>
             <li>
@@ -183,6 +195,12 @@
                 <a href="{% url 'admin_sgr_list' 'juntas-vecinos' %}" class="sidebar-link {% if slug == 'juntas-vecinos' %}active{% endif %}">
                     <i class="bi bi-houses-fill"></i>
                     <span>Juntas de Vecinos</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'admin_sgr_list' 'participacion-juntas' %}" class="sidebar-link {% if slug == 'participacion-juntas' %}active{% endif %}">
+                    <i class="bi bi-person-lines-fill"></i>
+                    <span>Participación en Juntas</span>
                 </a>
             </li>
             <li>
@@ -679,11 +697,11 @@
             });
         });
     </script>
-    <script src="{% static 'js/sgr_live_select.js' %}?v=20261205d"></script>
+    <script src="{% static 'js/sgr_live_select.js' %}?v=20261213b"></script>
     {% block extra_js %}{% endblock %}
     {% if sgr_tour_config %}
         <script src="https://cdn.jsdelivr.net/npm/driver.js@1.3.1/dist/driver.js.iife.js"></script>
-        <script src="{% static 'js/sgr_tour_guiones.js' %}?v=20261210a"></script>
+        <script src="{% static 'js/sgr_tour_guiones.js' %}?v=20261213c"></script>
         <script src="{% static 'js/sgr_tour_engine.js' %}?v=20261210a"></script>
     {% endif %}
 </body>

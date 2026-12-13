@@ -29,6 +29,11 @@ from .security_utils import (
     ip_esta_bloqueada,
     registrar_fallo_ip,
     limpiar_fallos_ip,
+    generar_codigo_numerico_seguro,
+    generar_clave_temporal_segura,
+    comparar_codigo_seguro,
+    recuperacion_ip_excedida,
+    registrar_solicitud_recuperacion_ip,
     validar_fortaleza_clave,
     validar_archivo_seguro,
     verificar_integridad_campo_archivo,
@@ -197,7 +202,7 @@ def login_institucional(request):
         if user is not None:
             # Doble Factor de Autenticación (MFA opcional activado en la cuenta)
             if func and func.mfa_habilitado and func.correo:
-                codigo = f"{random.randint(100000, 999999)}"
+                codigo = generar_codigo_numerico_seguro(6)
                 func.codigo_mfa = codigo
                 func.codigo_mfa_expiracion = timezone.now() + timezone.timedelta(minutes=5)
                 func.save(update_fields=['codigo_mfa', 'codigo_mfa_expiracion'])
@@ -346,7 +351,7 @@ def verificar_mfa_view(request):
             messages.error(request, "El código MFA expiró. Inicie sesión nuevamente para recibir uno nuevo.")
             return redirect('login')
 
-        if codigo_ingresado == func.codigo_mfa:
+        if comparar_codigo_seguro(codigo_ingresado, func.codigo_mfa):
             func.codigo_mfa = None
             func.codigo_mfa_expiracion = None
             func.save(update_fields=['codigo_mfa', 'codigo_mfa_expiracion'])
@@ -654,7 +659,7 @@ def dashboard_inicio(request):
             'vencidos': carga_vencido,
         }
 
-    # Tabla resumen del Tubo
+    # Tabla resumen del Tubo (paginación visual en cliente: máx. 6 + Mostrar más)
     items_tubo = []
     mapa_badges = {
         'PENDIENTE': 'estado-pendiente',
@@ -662,8 +667,17 @@ def dashboard_inicio(request):
         'REALIZADO': 'estado-realizado',
         'CERRADO': 'estado-realizado',
         'VENCIDO': 'estado-vencido',
+        'NO_APLICA': 'estado-vencido',
     }
-    for act in tubo_qs.order_by('fecha_compromiso')[:6]:
+    mapa_badges_cartas = {
+        'INGRESADA': 'estado-pendiente',
+        'DERIVADA': 'estado-proceso',
+        'EN_PROCESO': 'estado-proceso',
+        'APROBADA': 'estado-realizado',
+        'FINALIZADA': 'estado-realizado',
+        'NO_APLICA': 'estado-vencido',
+    }
+    for act in tubo_qs.order_by('fecha_compromiso')[:60]:
         items_tubo.append({
             'codigo': act.codigo,
             'solicitante': act.solicitante_nombre,
@@ -673,14 +687,14 @@ def dashboard_inicio(request):
             'clase_badge': mapa_badges.get(act.estado_tubo, 'estado-proceso')
         })
 
-    for carta in cartas_qs[:4]:
+    for carta in cartas_qs.order_by('-fecha_ingreso')[:40]:
         items_tubo.append({
             'codigo': carta.codigo,
             'solicitante': f"{carta.remitente} (Carta)",
             'responsable': carta.responsable_seguimiento.nombre_completo,
             'fecha_compromiso': carta.fecha_respuesta_compromiso,
             'estado_label': carta.get_estado_display(),
-            'clase_badge': 'estado-proceso'
+            'clase_badge': mapa_badges_cartas.get(carta.estado, 'estado-proceso')
         })
 
     params_filtros = []
@@ -1329,7 +1343,8 @@ def seguimiento_detalle_view(request, pk):
     es_dueno_actividad = _es_responsable_actividad(act, func_actual)
     responsable_actual_nombre = _nombre_responsable_actividad(act)
     puede_operar_etapas = bool(not act.esta_cerrada_o_finalizada and es_dueno_actividad)
-    puede_finalizar = bool(act.puede_dictaminar_final and (es_admin or es_verificador))
+    # Regla estricta: el cierre definitivo (Etapa 5) y dictamen ocurren EXCLUSIVAMENTE en Bandeja de Verificación
+    puede_finalizar = False
 
     pasos = [
         {
@@ -1391,8 +1406,9 @@ def seguimiento_detalle_view(request, pk):
         'evidencias_generales': act.evidencias.filter(etapa='GENERAL').order_by('-fecha_carga'),
         'puede_operar_etapas': puede_operar_etapas,
         'puede_avanzar_operativo': puede_operar_etapas,
-        'puede_finalizar': puede_finalizar,
-        'puede_cerrar_etapa_5': puede_finalizar,
+        'puede_finalizar': False,
+        'puede_cerrar_etapa_5': False,
+        'es_verificador_exclusivo': bool(func_actual and func_actual.es_verificador),
         'es_dueno_actividad': es_dueno_actividad,
         'responsable_actual_nombre': responsable_actual_nombre,
         'meta_tengo_pct': meta_tengo_pct,
@@ -1444,8 +1460,8 @@ def seguimiento_avanzar_view(request, pk):
 
     # Etapas operativas 2, 3 y 4: SOLO el responsable asignado (independiente del rol)
     if etapa_objetivo in (2, 3, 4):
-        if act.bloqueada_edicion:
-            messages.error(request, f"La solicitud {act.codigo} ya fue cerrada/aprobada y no permite cambios operativos.")
+        if act.esta_cerrada_o_finalizada or act.bloqueada_edicion:
+            messages.error(request, f"La solicitud {act.codigo} ya fue cerrada ({act.get_estado_verificacion_display()}) y no permite cambios operativos.")
             return redirect('seguimiento_detalle', pk=pk)
 
         if not _es_responsable_actividad(act, func_actual):
@@ -1546,7 +1562,7 @@ def seguimiento_avanzar_view(request, pk):
             act.fecha_etapa_4 = fecha_etapa
             act.obs_etapa_4 = observacion or act.obs_etapa_4 or 'Trabajo verificado como terminado en terreno'
             act.etapa_seguimiento = max(act.etapa_seguimiento, 4)
-            if act.estado_verificacion in ['SOLICITUD_ANTECEDENTES', 'RECHAZADA']:
+            if act.estado_verificacion == 'SOLICITUD_ANTECEDENTES':
                 act.estado_verificacion = 'PENDIENTE'
             if act.ingresa_al_tubo and act.estado_tubo in ['PENDIENTE', 'EN_PROCESO', 'VENCIDO']:
                 act.estado_tubo = 'REALIZADO'
@@ -1573,57 +1589,21 @@ def seguimiento_avanzar_view(request, pk):
             )
             messages.success(request, f"Etapa 4 (Evidencia Terminada) registrada. La solicitud {act.codigo} quedó lista para cierre y validación final.")
 
-    # Etapa 5: Salida / Finalizar y abonar a la meta (Solo Verificador o Admin)
+    # Etapa 5: Bloqueada en Seguimiento — el cierre y dictamen ocurren EXCLUSIVAMENTE en Verificación
     elif etapa_objetivo == 5:
-        if not (es_admin or es_verificador):
-            messages.error(request, "Solo un Verificador o Administrador puede ejecutar la Etapa 5 (Cierre definitivo y ponderación en meta).")
-            return redirect('seguimiento_detalle', pk=pk)
-        if not act.puede_dictaminar_final:
-            messages.error(
-                request,
-                f"Para cerrar {act.codigo} en Etapa 5, primero debe aprobar su evidencia de Etapa 4 en la Bandeja de Verificación (o encontrarse vencida)."
-            )
-            return redirect('seguimiento_detalle', pk=pk)
-
-        decision = request.POST.get('decision', 'APROBADA_PONDERA')
-        if decision not in ['APROBADA_PONDERA', 'APROBADA_NO_PONDERA']:
-            decision = 'APROBADA_PONDERA'
-
-        estado_tubo_ant = act.estado_tubo
-        act.etapa_seguimiento = 5
-        act.fecha_etapa_5 = fecha_etapa
-        act.obs_etapa_5 = observacion or 'Solicitud verificada y finalizada correctamente'
-        act.estado_verificacion = decision
-        act.observacion_verificador = act.obs_etapa_5
-        act.verificado_por = func_actual
-        act.fecha_verificacion = timezone.now()
-        act.estado_tubo = 'CERRADO'
-        act.fecha_cierre = fecha_etapa
-        act.save()
-
-        if act.ingresa_al_tubo:
-            HistorialTubo.objects.create(
-                actividad=act,
-                estado_anterior=estado_tubo_ant,
-                estado_nuevo='CERRADO',
-                responsable_anterior=act.responsable_tubo,
-                responsable_nuevo=act.responsable_tubo,
-                autor=func_actual,
-                motivo_observacion=f"Cierre definitivo Etapa 5 ({act.get_estado_verificacion_display()}). {act.obs_etapa_5}"
-            )
-
         registrar_evento_auditoria(
             request,
-            modulo='Seguimiento',
-            accion='Etapa 5 · Cierre y Salida',
-            detalle=f"Solicitud {act.codigo} finalizada ({act.get_estado_verificacion_display()}) el {fecha_etapa.strftime('%d/%m/%Y')}.",
+            modulo='Seguridad / Seguimiento',
+            accion='Intento de Cierre desde Seguimiento Bloqueado',
+            detalle=f"Se bloqueó intento de cerrar/dictaminar {act.codigo} desde Seguimiento (acción exclusiva de Bandeja de Verificación).",
             usuario=func_actual,
-            nivel='INFO',
+            nivel='ALERTA',
         )
-        messages.success(
+        messages.error(
             request,
-            f"Etapa 5 completada: Solicitud {act.codigo} cerrada como '{act.get_estado_verificacion_display()}' y contabilizada en la meta."
+            f"El cierre definitivo y dictamen de {act.codigo} se realizan exclusivamente desde la Bandeja de Verificación por el Verificador."
         )
+        return redirect('seguimiento_detalle', pk=pk)
     else:
         messages.error(request, "Etapa de seguimiento no reconocida.")
 
@@ -1645,14 +1625,25 @@ def tubo_compromisos_view(request):
         if func_actual else AsignacionMeta.objects.none()
     )
 
+    def _acotar_responsable_tubo(f):
+        f.fields['meta_asignada'].queryset = metas_propias_qs
+        if not es_admin and not es_delegado:
+            f.fields['responsable_tubo'].queryset = (
+                Funcionario.objects.filter(id=func_actual.id) if func_actual else Funcionario.objects.none()
+            )
+            f.fields['responsable_tubo'].empty_label = None
+        elif es_delegado and not es_admin and func_actual:
+            f.fields['responsable_tubo'].queryset = Funcionario.objects.filter(
+                estado='ACTIVO', user__is_superuser=False, delegacion=func_actual.delegacion
+            ).order_by('nombres')
+        return f
+
     if request.method == 'POST':
         if es_solo_verificador:
             messages.error(request, "El rol Verificador tiene acceso de solo lectura en el Tubo de Compromisos.")
             return redirect('tubo_compromisos')
 
-        form = CompromisoTuboForm(request.POST)
-        # Regla estricta: solo puede registrar compromisos sobre metas asignadas a sí mismo
-        form.fields['meta_asignada'].queryset = metas_propias_qs
+        form = _acotar_responsable_tubo(CompromisoTuboForm(request.POST))
         if form.is_valid():
             comp = form.save(commit=False)
             if not func_actual or comp.meta_asignada.funcionario_id != func_actual.id:
@@ -1661,7 +1652,12 @@ def tubo_compromisos_view(request):
             comp.funcionario_autor = func_actual
             comp.ingresa_al_tubo = True
             comp.estado_tubo = 'PENDIENTE'
-            if not comp.responsable_tubo_id:
+            if not es_admin and not es_delegado:
+                comp.responsable_tubo = func_actual
+            elif es_delegado and not es_admin and comp.responsable_tubo_id and comp.responsable_tubo.delegacion_id != func_actual.delegacion_id:
+                messages.error(request, "Solo puede asignar responsables de su misma delegación.")
+                return redirect('tubo_compromisos')
+            elif not comp.responsable_tubo_id:
                 comp.responsable_tubo = func_actual
             comp.save()
 
@@ -1675,8 +1671,7 @@ def tubo_compromisos_view(request):
         else:
             messages.error(request, "Error al registrar el compromiso. Verifique que seleccione una meta asignada a usted y complete los campos.")
     else:
-        form = CompromisoTuboForm(initial={'responsable_tubo': func_actual})
-        form.fields['meta_asignada'].queryset = metas_propias_qs
+        form = _acotar_responsable_tubo(CompromisoTuboForm(initial={'responsable_tubo': func_actual}))
 
     q = (request.GET.get('q') or request.GET.get('buscar') or '').strip()
     estado_filtro = request.GET.get('estado', '').strip()
@@ -1717,10 +1712,17 @@ def tubo_compromisos_view(request):
     if not es_admin and func_actual:
         funcionarios_tubo = funcionarios_tubo.filter(delegacion=func_actual.delegacion)
 
+    estados_tubo_operativos = [
+        ('PENDIENTE', 'Pendiente'),
+        ('EN_PROCESO', 'En Proceso'),
+        ('NO_APLICA', 'No Aplica'),
+    ]
+
     return render(request, 'tubo_compromisos.html', {
         'form': form,
         'compromisos': compromisos,
         'estados_tubo': Actividad.ESTADOS_TUBO,
+        'estados_tubo_operativos': estados_tubo_operativos,
         'funcionarios_tubo': funcionarios_tubo,
         'q': q,
         'estado_filtro': estado_filtro,
@@ -1740,8 +1742,8 @@ def cambiar_estado_compromiso(request, pk):
         es_delegado = bool(func_actual and func_actual.es_delegado and not es_admin)
         es_responsable = bool(func_actual and comp.responsable_tubo_id == func_actual.id)
 
-        if comp.estado_verificacion == 'APROBADA_PONDERA' and comp.estado_tubo == 'CERRADO':
-            messages.error(request, f"El compromiso {comp.codigo} ya fue validado, ponderado y cerrado definitivamente.")
+        if comp.esta_cerrada_o_finalizada:
+            messages.error(request, f"El compromiso {comp.codigo} ya fue cerrado definitivamente ({comp.get_estado_verificacion_display()}).")
             return redirect('tubo_compromisos')
 
         # Delegado solo opera dentro de su propia delegación
@@ -1811,10 +1813,80 @@ def cambiar_estado_compromiso(request, pk):
             )
             return redirect('tubo_compromisos')
 
-        # El usuario SÍ es el responsable asignado: puede actualizar estado y (si Admin/Delegado) reasignar
-        estados_tubo_validos = {cod for cod, _ in Actividad.ESTADOS_TUBO}
-        if nuevo_estado_req and nuevo_estado_req not in estados_tubo_validos:
-            messages.error(request, "Estado de compromiso no válido.")
+        # Si el compromiso está VENCIDO: nadie puede sacarlo manualmente de VENCIDO (solo Admin/Delegado pueden reasignarlo)
+        if comp.esta_vencida:
+            if (es_admin or es_delegado) and nuevo_resp_id:
+                nuevo_resp = Funcionario.objects.filter(id=nuevo_resp_id, estado='ACTIVO').first()
+                if es_delegado and nuevo_resp and nuevo_resp.delegacion_id != func_actual.delegacion_id:
+                    messages.error(request, "Solo puede reasignar compromisos a funcionarios de su misma delegación.")
+                    return redirect('tubo_compromisos')
+                if nuevo_resp and nuevo_resp.id != resp_ant.id:
+                    comp.responsable_tubo = nuevo_resp
+                    comp.estado_tubo = 'VENCIDO'
+                    comp.avances_observaciones = f"[Reasignado vencido] {observacion}"
+                    comp.save()
+                    HistorialTubo.objects.create(
+                        actividad=comp,
+                        estado_anterior=estado_ant,
+                        estado_nuevo='VENCIDO',
+                        responsable_anterior=resp_ant,
+                        responsable_nuevo=comp.responsable_tubo,
+                        autor=func_actual,
+                        motivo_observacion=observacion
+                    )
+                    registrar_evento_auditoria(
+                        request, 'Tubo de Compromisos', 'Reasignación de Compromiso Vencido',
+                        f"Compromiso vencido {comp.codigo} reasignado de {resp_ant.nombre_completo} a {comp.responsable_tubo.nombre_completo}. Motivo: {observacion}",
+                        usuario=func_actual, nivel='ADVERTENCIA'
+                    )
+                    messages.success(request, f"Compromiso vencido {comp.codigo} reasignado a {comp.responsable_tubo.nombre_completo} (permanece en estado Vencido).")
+                    return redirect('tubo_compromisos')
+            registrar_evento_auditoria(
+                request, 'Seguridad / Tubo', 'Intento Bloqueado de Alterar Compromiso Vencido',
+                f"Se bloqueó intento de cambiar el estado del compromiso vencido {comp.codigo} desde el Tubo.",
+                usuario=func_actual, nivel='ADVERTENCIA'
+            )
+            messages.error(
+                request,
+                f"El compromiso {comp.codigo} está VENCIDO y no puede cambiar de estado manualmente. Debe ser dictaminado en la Bandeja de Verificación."
+            )
+            return redirect('tubo_compromisos')
+
+        # Si ya está REALIZADO (evidencia Etapa 4 cargada): solo espera dictamen en Verificación (Admin/Delegado pueden reasignar)
+        if comp.estado_tubo == 'REALIZADO':
+            if (es_admin or es_delegado) and nuevo_resp_id:
+                nuevo_resp = Funcionario.objects.filter(id=nuevo_resp_id, estado='ACTIVO').first()
+                if nuevo_resp and nuevo_resp.id != resp_ant.id and (es_admin or nuevo_resp.delegacion_id == func_actual.delegacion_id):
+                    comp.responsable_tubo = nuevo_resp
+                    comp.avances_observaciones = f"[Reasignado] {observacion}"
+                    comp.save()
+                    HistorialTubo.objects.create(
+                        actividad=comp,
+                        estado_anterior=estado_ant,
+                        estado_nuevo='REALIZADO',
+                        responsable_anterior=resp_ant,
+                        responsable_nuevo=comp.responsable_tubo,
+                        autor=func_actual,
+                        motivo_observacion=observacion
+                    )
+                    registrar_evento_auditoria(
+                        request, 'Tubo de Compromisos', 'Reasignación de Responsable',
+                        f"Compromiso {comp.codigo} reasignado de {resp_ant.nombre_completo} a {comp.responsable_tubo.nombre_completo}. Motivo: {observacion}",
+                        usuario=func_actual, nivel='INFO'
+                    )
+                    messages.success(request, f"Compromiso {comp.codigo} reasignado a {comp.responsable_tubo.nombre_completo}.")
+                    return redirect('tubo_compromisos')
+            messages.info(request, f"El compromiso {comp.codigo} ya fue marcado como Realizado y está en espera de revisión en Verificación.")
+            return redirect('tubo_compromisos')
+
+        # El usuario SÍ es el responsable asignado: solo puede operar entre Pendiente, En Proceso y No Aplica
+        # (Cerrado es exclusivo del Verificador; Vencido es automático por fecha; Realizado se asigna al cargar Etapa 4)
+        estados_tubo_permitidos = {'PENDIENTE', 'EN_PROCESO', 'NO_APLICA'}
+        if nuevo_estado_req and nuevo_estado_req not in estados_tubo_permitidos:
+            messages.error(
+                request,
+                "Solo puede cambiar a Pendiente, En Proceso o No Aplica desde el Tubo (el cierre definitivo es exclusivo del Verificador)."
+            )
             return redirect('tubo_compromisos')
         nuevo_estado = nuevo_estado_req or comp.estado_tubo
         if nuevo_resp_id and (es_admin or es_delegado):
@@ -1825,8 +1897,6 @@ def cambiar_estado_compromiso(request, pk):
         comp.estado_tubo = nuevo_estado
         if observacion:
             comp.avances_observaciones = observacion
-        if nuevo_estado in ['REALIZADO', 'CERRADO']:
-            comp.fecha_cierre = timezone.now().date()
         comp.save()
 
         HistorialTubo.objects.create(
@@ -2217,8 +2287,7 @@ class FuncionarioCreateView(RolesRequeridosMixin, SuccessMessageMixin, CreateVie
     extra_context = {'titulo': 'Registrar Nuevo Funcionario', 'url_cancelar': 'funcionarios_list'}
 
     def form_valid(self, form):
-        caracteres = string.ascii_letters + string.digits
-        clave_temporal = ''.join(random.choices(caracteres, k=8))
+        clave_temporal = generar_clave_temporal_segura(12)
 
         # Ningún empleado recibe is_staff=True; el panel técnico queda exclusivo para el desarrollador
         user = User.objects.create_user(
@@ -2298,9 +2367,21 @@ def actividades_list_view(request):
         if func_actual else AsignacionMeta.objects.none()
     )
 
+    def _acotar_form_actividad(f):
+        f.fields['meta_asignada'].queryset = metas_propias_qs
+        if not es_admin and not es_delegado:
+            f.fields['responsable_tubo'].queryset = (
+                Funcionario.objects.filter(id=func_actual.id) if func_actual else Funcionario.objects.none()
+            )
+            f.fields['responsable_tubo'].empty_label = None
+        elif es_delegado and not es_admin and func_actual:
+            f.fields['responsable_tubo'].queryset = Funcionario.objects.filter(
+                estado='ACTIVO', user__is_superuser=False, delegacion=func_actual.delegacion
+            ).order_by('nombres')
+        return f
+
     if request.method == 'POST':
-        form = ActividadRegistroForm(request.POST, request.FILES)
-        form.fields['meta_asignada'].queryset = metas_propias_qs
+        form = _acotar_form_actividad(ActividadRegistroForm(request.POST, request.FILES))
 
         if form.is_valid():
             act = form.save(commit=False)
@@ -2319,7 +2400,12 @@ def actividades_list_view(request):
                 act.vecino_solicitante = None
                 if not act.solicitante_nombre:
                     act.solicitante_nombre = act.junta_solicitante.nombre
-            if not act.responsable_tubo_id:
+            if not es_admin and not es_delegado:
+                act.responsable_tubo = func_actual
+            elif es_delegado and not es_admin and act.responsable_tubo_id and act.responsable_tubo.delegacion_id != func_actual.delegacion_id:
+                messages.error(request, "Solo puede asignar responsables de su misma delegación.")
+                return redirect('actividades_list')
+            elif not act.responsable_tubo_id:
                 act.responsable_tubo = func_actual
             act.save()
 
@@ -2349,8 +2435,7 @@ def actividades_list_view(request):
         else:
             messages.error(request, "Error al registrar la actividad. Verifique que seleccione una meta asignada a usted y revise los campos.")
     else:
-        form = ActividadRegistroForm(initial={'responsable_tubo': func_actual})
-        form.fields['meta_asignada'].queryset = metas_propias_qs
+        form = _acotar_form_actividad(ActividadRegistroForm(initial={'responsable_tubo': func_actual}))
 
     estado_filtro = request.GET.get('estado', '')
     q = request.GET.get('q', '').strip()
@@ -2681,7 +2766,7 @@ def adjuntar_evidencia_view(request, pk):
                 if ev.observacion:
                     act.obs_etapa_4 = ev.observacion
 
-        if (ev or cambio_etapa) and act.estado_verificacion in ['SOLICITUD_ANTECEDENTES', 'RECHAZADA']:
+        if (ev or cambio_etapa) and act.estado_verificacion == 'SOLICITUD_ANTECEDENTES':
             act.estado_verificacion = 'PENDIENTE'
 
         act.save()
@@ -2740,18 +2825,40 @@ def adjuntar_evidencia_view(request, pk):
 
 @roles_requeridos('ADMIN', 'VERIFICADOR')
 def bandeja_verificacion_view(request):
+    func_actual = getattr(request.user, 'funcionario', None)
+    es_verificador_exclusivo = bool(func_actual and func_actual.es_verificador)
+
+    q_filtro = request.GET.get('q', '').strip()
     estado_filtro = request.GET.get('estado', 'PENDIENTE')
     funcionario_filtro = request.GET.get('funcionario', '')
 
     actividades = Actividad.objects.select_related(
-        'funcionario_autor', 'meta_asignada__meta', 'hito', 'territorio',
+        'funcionario_autor', 'responsable_tubo', 'meta_asignada__meta', 'hito', 'territorio',
         'verificado_por', 'junta_solicitante'
     ).prefetch_related('evidencias', 'evidencias__revisado_por').order_by('-fecha_registro')
+
+    if q_filtro:
+        # Si busca explícitamente por un código (ej. AC-0030) sin haber cambiado el estado, buscar en todos los estados si corresponde
+        if 'estado' not in request.GET and q_filtro.upper().startswith('AC-'):
+            estado_filtro = 'TODOS'
+        actividades = actividades.filter(
+            Q(codigo__icontains=q_filtro) |
+            Q(funcionario_autor__nombres__icontains=q_filtro) |
+            Q(funcionario_autor__apellidos__icontains=q_filtro) |
+            Q(responsable_tubo__nombres__icontains=q_filtro) |
+            Q(responsable_tubo__apellidos__icontains=q_filtro) |
+            Q(meta_asignada__meta__codigo__icontains=q_filtro) |
+            Q(meta_asignada__meta__nombre__icontains=q_filtro) |
+            Q(solicitante_nombre__icontains=q_filtro) |
+            Q(tipo_actividad__icontains=q_filtro)
+        )
 
     if estado_filtro and estado_filtro != 'TODOS':
         actividades = actividades.filter(estado_verificacion=estado_filtro)
     if funcionario_filtro:
-        actividades = actividades.filter(funcionario_autor_id=funcionario_filtro)
+        actividades = actividades.filter(
+            Q(funcionario_autor_id=funcionario_filtro) | Q(responsable_tubo_id=funcionario_filtro)
+        )
 
     resumen = {
         'pendientes': Actividad.objects.filter(estado_verificacion='PENDIENTE').count(),
@@ -2766,6 +2873,8 @@ def bandeja_verificacion_view(request):
         'estados_verificacion': Actividad.ESTADOS_VERIFICACION,
         'estado_filtro': estado_filtro,
         'funcionario_filtro': funcionario_filtro,
+        'q': q_filtro,
+        'es_verificador_exclusivo': es_verificador_exclusivo,
         'funcionarios': Funcionario.objects.filter(user__is_superuser=False).order_by('nombres'),
         'resumen': resumen,
     })
@@ -2776,10 +2885,13 @@ def _redirect_bandeja_con_filtros(request):
     params = {}
     est = (request.POST.get('filtro_estado') or '').strip()
     func_id = (request.POST.get('filtro_funcionario') or '').strip()
+    q_val = (request.POST.get('filtro_q') or '').strip()
     if est:
         params['estado'] = est
     if func_id:
         params['funcionario'] = func_id
+    if q_val:
+        params['q'] = q_val
     url = reverse_lazy('bandeja_verificacion')
     if params:
         return redirect(f"{url}?{urlencode(params)}")
@@ -2791,7 +2903,31 @@ def dictaminar_evidencia_view(request, pk):
     if request.method == 'POST':
         ev = get_object_or_404(Evidencia.objects.select_related('actividad'), pk=pk)
         act = ev.actividad
-        func_verificador = getattr(request.user, 'funcionario', None) or Funcionario.objects.first()
+        func_verificador = getattr(request.user, 'funcionario', None)
+
+        if not (func_verificador and func_verificador.es_verificador):
+            registrar_evento_auditoria(
+                request,
+                modulo='Seguridad / Verificación',
+                accion='Dictamen de Evidencia Denegado (Solo Verificador)',
+                detalle=f"Usuario {request.user.username} intentó revisar evidencia {ev.codigo} sin rol Verificador.",
+                usuario=func_verificador,
+                nivel='ALERTA',
+            )
+            messages.error(request, "Solo el perfil Verificador puede aprobar, observar o rechazar evidencias.")
+            return _redirect_bandeja_con_filtros(request)
+
+        if _es_responsable_actividad(act, func_verificador) or act.funcionario_autor_id == func_verificador.id:
+            registrar_evento_auditoria(
+                request,
+                modulo='Seguridad / Verificación',
+                accion='Auto-Verificación Bloqueada',
+                detalle=f"Se bloqueó intento de {func_verificador.nombre_completo} de revisar su propia evidencia {ev.codigo}.",
+                usuario=func_verificador,
+                nivel='ALERTA',
+            )
+            messages.error(request, "No puede revisar ni aprobar evidencias de una actividad propia.")
+            return _redirect_bandeja_con_filtros(request)
 
         if act.esta_cerrada_o_finalizada:
             messages.warning(request, f"La actividad {act.codigo} ya está cerrada y no admite cambios en sus evidencias.")
@@ -2868,10 +3004,34 @@ def dictaminar_evidencia_view(request, pk):
 def dictaminar_actividad_view(request, pk):
     if request.method == 'POST':
         act = get_object_or_404(Actividad, pk=pk)
-        func_verificador = getattr(request.user, 'funcionario', None) or Funcionario.objects.first()
+        func_verificador = getattr(request.user, 'funcionario', None)
+
+        if not (func_verificador and func_verificador.es_verificador):
+            registrar_evento_auditoria(
+                request,
+                modulo='Seguridad / Verificación',
+                accion='Dictamen Denegado (Solo Verificador)',
+                detalle=f"Usuario {request.user.username} intentó dictaminar {act.codigo} sin rol Verificador.",
+                usuario=func_verificador,
+                nivel='ALERTA',
+            )
+            messages.error(request, "Solo el perfil Verificador puede emitir dictámenes o cerrar actividades.")
+            return _redirect_bandeja_con_filtros(request)
+
+        if _es_responsable_actividad(act, func_verificador) or act.funcionario_autor_id == func_verificador.id:
+            registrar_evento_auditoria(
+                request,
+                modulo='Seguridad / Verificación',
+                accion='Auto-Verificación Bloqueada',
+                detalle=f"Se bloqueó intento de {func_verificador.nombre_completo} de dictaminar su propia actividad {act.codigo}.",
+                usuario=func_verificador,
+                nivel='ALERTA',
+            )
+            messages.error(request, "No puede dictaminar una actividad propia.")
+            return _redirect_bandeja_con_filtros(request)
 
         if act.esta_cerrada_o_finalizada:
-            messages.warning(request, f"La actividad {act.codigo} ya fue dictaminada y cerrada anteriormente.")
+            messages.warning(request, f"La actividad {act.codigo} ya fue dictaminada y cerrada anteriormente ({act.get_estado_verificacion_display()}).")
             return _redirect_bandeja_con_filtros(request)
 
         if not act.puede_dictaminar_final:
@@ -2883,9 +3043,17 @@ def dictaminar_actividad_view(request, pk):
             return _redirect_bandeja_con_filtros(request)
 
         decision = request.POST.get('decision')
-        estados_validos = {cod for cod, _ in Actividad.ESTADOS_VERIFICACION}
+        estados_validos = {cod for cod, _ in Actividad.ESTADOS_VERIFICACION} - {'PENDIENTE'}
         if decision not in estados_validos:
             messages.error(request, "Opción de dictamen no válida.")
+            return _redirect_bandeja_con_filtros(request)
+
+        if decision in ('APROBADA_PONDERA', 'APROBADA_NO_PONDERA') and not act.puede_aprobar_ponderar:
+            messages.error(
+                request,
+                f"No puede aprobar {act.codigo} sin haber aprobado primero su evidencia de Etapa 4 (Terminada). "
+                f"Para actividades vencidas sin evidencia final aprobada solo puede Rechazar, Anular o Solicitar Antecedentes."
+            )
             return _redirect_bandeja_con_filtros(request)
 
         observacion = request.POST.get('observacion_verificador', '').strip()
@@ -2910,6 +3078,11 @@ def dictaminar_actividad_view(request, pk):
             act.fecha_etapa_5 = timezone.localdate()
             act.obs_etapa_5 = observacion or 'Aprobada y cerrada desde Bandeja de Verificación'
             cierre_msg = " Actividad cerrada definitivamente (Etapa 5 completada)."
+        elif decision == 'RECHAZADA':
+            act.estado_tubo = 'CERRADO'
+            act.fecha_cierre = timezone.localdate()
+            act.obs_etapa_5 = observacion or 'Rechazada definitivamente desde Bandeja de Verificación'
+            cierre_msg = " Actividad rechazada y cerrada definitivamente."
         elif decision == 'ANULADA':
             act.estado_tubo = 'CERRADO'
             act.fecha_cierre = timezone.localdate()
@@ -2917,7 +3090,7 @@ def dictaminar_actividad_view(request, pk):
 
         act.save()
 
-        if decision in ['APROBADA_PONDERA', 'APROBADA_NO_PONDERA', 'ANULADA'] and act.ingresa_al_tubo:
+        if decision in ['APROBADA_PONDERA', 'APROBADA_NO_PONDERA', 'RECHAZADA', 'ANULADA'] and act.ingresa_al_tubo:
             HistorialTubo.objects.create(
                 actividad=act,
                 estado_anterior=estado_tubo_anterior,
@@ -3051,19 +3224,37 @@ def cambiar_clave_obligatorio_view(request):
 
 def recuperar_clave_view(request):
     if request.method == 'POST':
+        ip = obtener_ip_cliente(request)
+        if ip_esta_bloqueada(ip) or recuperacion_ip_excedida(ip):
+            registrar_evento_auditoria(
+                request,
+                modulo='Seguridad',
+                accion='Límite de Recuperación de Clave (IP)',
+                detalle=f"Se bloqueó exceso de solicitudes de recuperación de contraseña desde IP {ip or 'desconocida'}.",
+                usuario=None,
+                nivel='ALERTA',
+            )
+            messages.error(
+                request,
+                "Demasiadas solicitudes de recuperación en poco tiempo. Espere 15 minutos antes de volver a intentarlo."
+            )
+            return render(request, 'recuperar_clave.html')
+
+        registrar_solicitud_recuperacion_ip(ip)
         identificador = request.POST.get('identificador', '').strip()
         func = Funcionario.objects.filter(
             Q(user__username__iexact=identificador) | Q(correo__iexact=identificador)
         ).select_related('user').first()
 
         request.session['reset_identificador'] = identificador
+        request.session['reset_intentos'] = 0
         request.session.pop('reset_autorizado_id', None)
 
         if func:
-            codigo = f"{random.randint(100000, 999999)}"
+            codigo = generar_codigo_numerico_seguro(6)
             func.codigo_recuperacion = codigo
             func.codigo_expiracion = timezone.now() + timezone.timedelta(minutes=10)
-            func.save()
+            func.save(update_fields=['codigo_recuperacion', 'codigo_expiracion'])
 
             asunto = "Código de Recuperación de Contraseña | SGR Municipalidad de La Serena"
             mensaje = (
@@ -3122,6 +3313,11 @@ def verificar_codigo_view(request):
         return redirect('recuperar_clave')
 
     if request.method == 'POST':
+        ip = obtener_ip_cliente(request)
+        if ip_esta_bloqueada(ip):
+            messages.error(request, "Demasiados intentos fallidos desde esta dirección de red. Espere 15 minutos.")
+            return redirect('login')
+
         codigo_ingresado = request.POST.get('codigo', '').strip()
         func = Funcionario.objects.filter(
             Q(user__username__iexact=identificador) | Q(correo__iexact=identificador)
@@ -3130,19 +3326,40 @@ def verificar_codigo_view(request):
         if (
             func
             and func.codigo_recuperacion
-            and func.codigo_recuperacion == codigo_ingresado
+            and comparar_codigo_seguro(func.codigo_recuperacion, codigo_ingresado)
             and func.codigo_expiracion
             and func.codigo_expiracion > timezone.now()
         ):
             func.codigo_recuperacion = None
             func.codigo_expiracion = None
-            func.save()
+            func.save(update_fields=['codigo_recuperacion', 'codigo_expiracion'])
 
+            request.session.pop('reset_intentos', None)
             request.session['reset_autorizado_id'] = func.id
             messages.success(request, "Código verificado correctamente. Ahora puede ingresar su nueva contraseña.")
             return redirect('nueva_clave_recuperacion')
         else:
-            messages.error(request, "Código incorrecto o expirado. Se ha rechazado el acceso al cambio de contraseña.")
+            intentos = int(request.session.get('reset_intentos', 0)) + 1
+            request.session['reset_intentos'] = intentos
+            registrar_fallo_ip(ip)
+            registrar_evento_auditoria(
+                request,
+                modulo='Seguridad',
+                accion='Código de Recuperación Incorrecto',
+                detalle=f"Intento fallido #{intentos} de código de recuperación para '{identificador[:60]}' desde IP {ip or 'desconocida'}.",
+                usuario=func,
+                nivel='ALERTA' if intentos >= 5 else 'ADVERTENCIA',
+            )
+            if intentos >= 5:
+                if func:
+                    func.codigo_recuperacion = None
+                    func.codigo_expiracion = None
+                    func.save(update_fields=['codigo_recuperacion', 'codigo_expiracion'])
+                request.session.pop('reset_identificador', None)
+                request.session.pop('reset_intentos', None)
+                messages.error(request, "Demasiados intentos fallidos. El código fue invalidado por seguridad; solicite uno nuevo.")
+                return redirect('recuperar_clave')
+            messages.error(request, f"Código incorrecto o expirado (intento {intentos} de 5).")
 
     return render(request, 'verificar_codigo.html')
 
@@ -3266,10 +3483,15 @@ def gestiones_sociales_view(request):
             Q(requerimiento__icontains=q)
         )
 
+    vecinos_gs_qs = Vecino.objects.filter(activo=True, anonimizado=False, bloqueo_datos=False).select_related('territorio').order_by('nombres')
+    if not es_admin and func_actual and func_actual.delegacion_id:
+        vecinos_gs_qs = vecinos_gs_qs.filter(territorio__delegacion_id=func_actual.delegacion_id)
+
     return render(request, 'gestiones_sociales.html', {
         'gestiones': gestiones,
-        'vecinos': Vecino.objects.filter(activo=True, anonimizado=False, bloqueo_datos=False).order_by('nombres'),
+        'vecinos': vecinos_gs_qs,
         'q': q,
+        'hoy_iso': timezone.localdate().isoformat(),
         'func_actual_id': func_actual.id if func_actual else None,
     })
 
@@ -3293,24 +3515,102 @@ def actualizar_etapa_social(request, pk):
             )
             return redirect('gestiones_sociales')
 
+        # Caso cerrado definitivamente (Beneficio Entregado o Rechazada): no admite modificaciones
+        if gs.estado in ('BENEFICIO_ENTREGADO', 'RECHAZADA'):
+            messages.warning(
+                request,
+                f"El caso {gs.codigo} ya se encuentra cerrado ({gs.get_estado_display()}) y no admite nuevas modificaciones."
+            )
+            return redirect('gestiones_sociales')
+
         campos_gs = ['fecha_visita', 'fecha_informe', 'fecha_beneficio', 'estado', 'observaciones']
         snap_antes = capturar_estado_objeto(gs, campos=campos_gs)
 
-        fecha_v = request.POST.get('fecha_visita')
-        fecha_i = request.POST.get('fecha_informe')
-        fecha_b = request.POST.get('fecha_beneficio')
-        estado_rechazo = request.POST.get('rechazar')
+        hoy = timezone.localdate()
+        observaciones = (request.POST.get('observaciones') or '').strip()
+        estado_rechazo = (request.POST.get('rechazar') or '').strip()
 
         if estado_rechazo == 'SI':
+            if not observaciones:
+                messages.error(
+                    request,
+                    f"Debe indicar en Observaciones el motivo por el cual el caso {gs.codigo} se rechaza o no califica."
+                )
+                return redirect('gestiones_sociales')
             gs.estado = 'RECHAZADA'
-            gs.observaciones = request.POST.get('observaciones', '')
+            gs.observaciones = observaciones
         else:
-            if gs.estado == 'RECHAZADA':
-                gs.estado = 'INGRESADA'
-            gs.fecha_visita = parse_date(fecha_v) if fecha_v else None
-            gs.fecha_informe = parse_date(fecha_i) if fecha_i else None
-            gs.fecha_beneficio = parse_date(fecha_b) if fecha_b else None
-            gs.observaciones = request.POST.get('observaciones', '')
+            raw_v = (request.POST.get('fecha_visita') or '').strip()
+            raw_i = (request.POST.get('fecha_informe') or '').strip()
+            raw_b = (request.POST.get('fecha_beneficio') or '').strip()
+
+            # Las etapas ya completadas se preservan inmutables; solo se agregan las nuevas en orden
+            nueva_v = gs.fecha_visita or (parse_date(raw_v) if raw_v else None)
+            nueva_i = gs.fecha_informe or (parse_date(raw_i) if raw_i else None)
+            nueva_b = gs.fecha_beneficio or (parse_date(raw_b) if raw_b else None)
+
+            if (raw_v and not nueva_v) or (raw_i and not nueva_i) or (raw_b and not nueva_b):
+                messages.error(request, f"Formato de fecha inválido al actualizar el caso {gs.codigo}.")
+                return redirect('gestiones_sociales')
+
+            # Validación secuencial estricta: no se pueden saltar etapas
+            if nueva_i and not nueva_v:
+                messages.error(
+                    request,
+                    f"No puede registrar la Etapa 2 (Informe Social) en {gs.codigo} sin haber completado primero la Etapa 1 (Visita Domiciliaria)."
+                )
+                return redirect('gestiones_sociales')
+            if nueva_b and (not nueva_v or not nueva_i):
+                messages.error(
+                    request,
+                    f"No puede registrar la Etapa 3 (Entrega de Beneficio) en {gs.codigo} sin haber completado primero la Visita Domiciliaria y el Informe Social."
+                )
+                return redirect('gestiones_sociales')
+
+            # Validación cronológica: sin fechas futuras ni anteriores a la etapa previa / ingreso
+            if nueva_v and nueva_v > hoy:
+                messages.error(request, "La fecha de Visita Domiciliaria no puede ser futura (solo registre etapas ya realizadas).")
+                return redirect('gestiones_sociales')
+            if nueva_i and nueva_i > hoy:
+                messages.error(request, "La fecha de Informe Social no puede ser futura (solo registre etapas ya realizadas).")
+                return redirect('gestiones_sociales')
+            if nueva_b and nueva_b > hoy:
+                messages.error(request, "La fecha de Entrega de Beneficio no puede ser futura (solo registre etapas ya realizadas).")
+                return redirect('gestiones_sociales')
+
+            if nueva_v and gs.fecha_ingreso and nueva_v < gs.fecha_ingreso:
+                messages.error(
+                    request,
+                    f"La fecha de Visita Domiciliaria no puede ser anterior a la fecha de ingreso del caso ({gs.fecha_ingreso.strftime('%d/%m/%Y')})."
+                )
+                return redirect('gestiones_sociales')
+            if nueva_i and nueva_v and nueva_i < nueva_v:
+                messages.error(
+                    request,
+                    f"La fecha de Informe Social no puede ser anterior a la fecha de Visita Domiciliaria ({nueva_v.strftime('%d/%m/%Y')})."
+                )
+                return redirect('gestiones_sociales')
+            if nueva_b and nueva_i and nueva_b < nueva_i:
+                messages.error(
+                    request,
+                    f"La fecha de Entrega de Beneficio no puede ser anterior a la fecha del Informe Social ({nueva_i.strftime('%d/%m/%Y')})."
+                )
+                return redirect('gestiones_sociales')
+
+            sin_cambios = (
+                nueva_v == gs.fecha_visita
+                and nueva_i == gs.fecha_informe
+                and nueva_b == gs.fecha_beneficio
+                and observaciones == (gs.observaciones or '').strip()
+            )
+            if sin_cambios:
+                messages.info(request, f"No se detectaron cambios nuevos para guardar en el caso {gs.codigo}.")
+                return redirect('gestiones_sociales')
+
+            gs.fecha_visita = nueva_v
+            gs.fecha_informe = nueva_i
+            gs.fecha_beneficio = nueva_b
+            gs.observaciones = observaciones
 
         gs.save()
         resumen_diff = generar_resumen_cambios(snap_antes, gs, campos=campos_gs)
@@ -3318,12 +3618,17 @@ def actualizar_etapa_social(request, pk):
         registrar_evento_auditoria(
             request,
             modulo='Gestiones Sociales',
-            accion='Actualización de Etapas',
+            accion='Cierre de Caso Social' if gs.estado in ('BENEFICIO_ENTREGADO', 'RECHAZADA') else 'Actualización de Etapas',
             detalle=f"Caso {gs.codigo} actualizado a '{gs.get_estado_display()}' (Demora: {gs.dias_demora} días). {resumen_diff}",
             usuario=func_actual,
             nivel='INFO',
         )
-        messages.success(request, f"Etapas del caso {gs.codigo} actualizadas correctamente. (Demora actual: {gs.dias_demora} días).")
+        if gs.estado == 'BENEFICIO_ENTREGADO':
+            messages.success(request, f"Caso {gs.codigo} completado y cerrado como 'Beneficio Entregado' (Demora final: {gs.dias_demora} días).")
+        elif gs.estado == 'RECHAZADA':
+            messages.success(request, f"Caso {gs.codigo} cerrado como 'Rechazada / No Califica'.")
+        else:
+            messages.success(request, f"Etapas del caso {gs.codigo} actualizadas correctamente (Estado: {gs.get_estado_display()} · Demora: {gs.dias_demora} días).")
 
     return redirect('gestiones_sociales')
 
@@ -3331,7 +3636,7 @@ def actualizar_etapa_social(request, pk):
 # ==============================================================================
 # REPORTES Y BITÁCORA (SOLO ADMIN, DELEGADO Y VERIFICADOR)
 # ==============================================================================
-@roles_requeridos('ADMIN', 'DELEGADO', 'VERIFICADOR')
+@roles_requeridos('ADMIN')
 def reportes_bitacora_view(request):
     func_actual = getattr(request.user, 'funcionario', None)
     es_admin_o_verif = request.user.is_superuser or (func_actual and (func_actual.es_admin or func_actual.es_verificador))
@@ -3433,7 +3738,7 @@ def reportes_bitacora_view(request):
     })
 
 
-@roles_requeridos('ADMIN', 'DELEGADO', 'VERIFICADOR')
+@roles_requeridos('ADMIN')
 def exportar_reporte_csv(request):
     tipo = request.GET.get('tipo', 'actividades').strip()
     func_actual = getattr(request.user, 'funcionario', None)
@@ -3966,3 +4271,4 @@ def terminos_condiciones_view(request):
     """Pantalla institucional de consulta permanente de los Términos y Condiciones de Uso y Confidencialidad del SGR."""
     func = getattr(request.user, 'funcionario', None) if request.user.is_authenticated else None
     return render(request, 'terminos_condiciones.html', {'funcionario': func})
+

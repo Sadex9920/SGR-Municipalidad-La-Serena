@@ -10,8 +10,12 @@ Marco Legal de Referencia:
 """
 
 import hashlib
+import hmac
+import ipaddress
 import os
 import re
+import secrets
+import string
 import uuid
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
@@ -32,18 +36,64 @@ EXTENSIONES_EVIDENCIA = ('.jpg', '.jpeg', '.png', '.pdf', '.doc', '.docx', '.xls
 EXTENSIONES_PDF = ('.pdf',)
 
 
+def _validar_ip_texto(ip_raw):
+    if not ip_raw:
+        return None
+    candidato = ip_raw.strip().strip('[]')
+    if not candidato:
+        return None
+    try:
+        return str(ipaddress.ip_address(candidato))[:45]
+    except ValueError:
+        return None
+
+
 def obtener_ip_cliente(request):
-    """Obtiene la dirección IP real del cliente (compatible con proxy inverso Nginx)."""
+    """
+    Obtiene la dirección IP real del cliente de forma resistente a spoofing de X-Forwarded-For:
+    prioriza HTTP_X_REAL_IP (sobrescrito por Nginx), luego el último salto de X-Forwarded-For
+    (añadido por el proxy inverso) y finalmente REMOTE_ADDR, validando formato con ipaddress.
+    """
     if not request:
         return None
-    x_forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '').strip()
+
+    x_real_ip = _validar_ip_texto(request.META.get('HTTP_X_REAL_IP', ''))
+    if x_real_ip:
+        return x_real_ip
+
+    x_forwarded = (request.META.get('HTTP_X_FORWARDED_FOR') or '').strip()
     if x_forwarded:
-        ip = x_forwarded.split(',')[0].strip()
-    else:
-        ip = (request.META.get('REMOTE_ADDR') or '').strip()
-    if not ip:
-        return None
-    return ip[:45]
+        saltos = [s.strip() for s in x_forwarded.split(',') if s.strip()]
+        for salto in reversed(saltos):
+            ip_val = _validar_ip_texto(salto)
+            if ip_val:
+                return ip_val
+
+    return _validar_ip_texto(request.META.get('REMOTE_ADDR', ''))
+
+
+def generar_codigo_numerico_seguro(digitos=6):
+    """Genera un código OTP numérico criptográficamente seguro (CSPRNG)."""
+    return ''.join(secrets.choice(string.digits) for _ in range(digitos))
+
+
+def generar_clave_temporal_segura(longitud=12):
+    """Genera una contraseña temporal criptográficamente segura con al menos mayúscula, minúscula y dígito."""
+    alfabeto = string.ascii_letters + string.digits
+    base = [
+        secrets.choice(string.ascii_uppercase),
+        secrets.choice(string.ascii_lowercase),
+        secrets.choice(string.digits),
+    ] + [secrets.choice(alfabeto) for _ in range(max(longitud - 3, 5))]
+    secrets.SystemRandom().shuffle(base)
+    return ''.join(base)
+
+
+def comparar_codigo_seguro(codigo_a, codigo_b):
+    """Compara códigos en tiempo constante para evitar ataques de temporización (timing attacks)."""
+    if not codigo_a or not codigo_b:
+        return False
+    return hmac.compare_digest(str(codigo_a).strip(), str(codigo_b).strip())
 
 
 def obtener_user_agent(request):
@@ -205,6 +255,41 @@ def limpiar_fallos_ip(ip):
     cache.delete(f'sgr_ip_lock:{ip}')
 
 
+MAX_SOLICITUDES_RECUPERACION_IP = 5
+VENTANA_RECUPERACION_SEG = 900  # 15 minutos
+
+
+def recuperacion_ip_excedida(ip):
+    if not ip:
+        return False
+    return (cache.get(f'sgr_reset_req:{ip}', 0) >= MAX_SOLICITUDES_RECUPERACION_IP)
+
+
+def registrar_solicitud_recuperacion_ip(ip):
+    if not ip:
+        return 0
+    key = f'sgr_reset_req:{ip}'
+    actual = cache.get(key, 0) + 1
+    cache.set(key, actual, VENTANA_RECUPERACION_SEG)
+    return actual
+
+
+MAX_SONDEOS_BOT_IP = 3
+
+
+def registrar_sondeo_bot_ip(ip):
+    """Bloquea una IP por 15 minutos tras 3 sondeos a rutas de escaneo (.env, .git, wp-login, etc.)."""
+    if not ip:
+        return False
+    key = f'sgr_bot_probe:{ip}'
+    actual = cache.get(key, 0) + 1
+    cache.set(key, actual, VENTANA_BLOQUEO_IP_SEG)
+    if actual >= MAX_SONDEOS_BOT_IP:
+        cache.set(f'sgr_ip_lock:{ip}', True, VENTANA_BLOQUEO_IP_SEG)
+        return True
+    return False
+
+
 CLAVES_PROHIBIDAS = {
     'muni2026', 'municipalidad', 'laserena2026', '12345678', '1234567890',
     'password123', 'admin12345', 'qwerty1234', 'sgr2026!'
@@ -355,3 +440,4 @@ def sanear_celda_csv(valor):
 
 def sanear_fila_csv(fila):
     return [sanear_celda_csv(celda) for celda in fila]
+
