@@ -2933,11 +2933,26 @@ def dictaminar_evidencia_view(request, pk):
             messages.warning(request, f"La actividad {act.codigo} ya está cerrada y no admite cambios en sus evidencias.")
             return _redirect_bandeja_con_filtros(request)
 
+        if ev.estado_revision in ('APROBADA', 'RECHAZADA'):
+            messages.warning(
+                request,
+                f"La evidencia {ev.codigo} ya fue marcada como '{ev.get_estado_revision_display()}' "
+                f"y quedó cerrada; no puede volver a aprobarse ni rechazarse."
+            )
+            return _redirect_bandeja_con_filtros(request)
+
         accion_ev = (request.POST.get('accion_evidencia') or '').strip()
         observacion_rev = (request.POST.get('observacion_revision') or '').strip()
 
         if accion_ev not in ('APROBADA', 'OBSERVADA', 'RECHAZADA'):
             messages.error(request, "Acción de revisión de evidencia no válida.")
+            return _redirect_bandeja_con_filtros(request)
+
+        if ev.estado_revision == 'OBSERVADA' and accion_ev == 'OBSERVADA':
+            messages.warning(
+                request,
+                f"La evidencia {ev.codigo} ya se encuentra observada; solo puede aprobarla o rechazarla."
+            )
             return _redirect_bandeja_con_filtros(request)
 
         if accion_ev in ('OBSERVADA', 'RECHAZADA') and not observacion_rev:

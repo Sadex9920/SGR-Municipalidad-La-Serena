@@ -146,32 +146,43 @@
                                 {% endif %}
 
                                 {% if not act.esta_cerrada_o_finalizada and es_verificador_exclusivo %}
-                                    <form method="post" action="{% url 'dictaminar_evidencia' ev.id %}" class="mt-2 pt-1 border-top">
-                                        {% csrf_token %}
-                                        <input type="hidden" name="filtro_estado" value="{{ estado_filtro }}">
-                                        <input type="hidden" name="filtro_funcionario" value="{{ funcionario_filtro }}">
-                                        <input type="hidden" name="filtro_q" value="{{ q }}">
-                                        <input type="text" name="observacion_revision" value="{{ ev.observacion_revision }}"
-                                               class="form-control form-control-sm mb-1" style="font-size: 0.72rem;"
-                                               placeholder="Observación de evidencia (obligatoria si observa/rechaza)...">
-                                        <div class="d-flex gap-1">
-                                            <button type="submit" name="accion_evidencia" value="APROBADA"
-                                                    class="btn btn-sm btn-outline-success py-0 px-2 flex-fill fw-semibold" style="font-size: 0.7rem;"
-                                                    title="Aprobar esta evidencia sin cerrar la actividad">
-                                                <i class="bi bi-check-circle-fill me-1"></i>Aprobar
-                                            </button>
-                                            <button type="submit" name="accion_evidencia" value="OBSERVADA"
-                                                    class="btn btn-sm btn-outline-warning text-dark py-0 px-2 flex-fill fw-semibold" style="font-size: 0.7rem;"
-                                                    title="Solicitar antecedentes sobre esta evidencia">
-                                                <i class="bi bi-exclamation-triangle-fill me-1"></i>Observar
-                                            </button>
-                                            <button type="submit" name="accion_evidencia" value="RECHAZADA"
-                                                    class="btn btn-sm btn-outline-danger py-0 px-2 flex-fill fw-semibold" style="font-size: 0.7rem;"
-                                                    title="Rechazar esta evidencia">
-                                                <i class="bi bi-x-circle-fill me-1"></i>Rechazar
-                                            </button>
+                                    {% if ev.estado_revision == 'APROBADA' or ev.estado_revision == 'RECHAZADA' %}
+                                        <div class="mt-2 pt-1 border-top d-flex align-items-center justify-content-between gap-1 text-muted" style="font-size: 0.7rem;">
+                                            <span>
+                                                <i class="bi bi-lock-fill me-1"></i>Dictamen definitivo ({{ ev.get_estado_revision_display }})
+                                                {% if ev.revisado_por %} · {{ ev.revisado_por.nombre_completo }}{% endif %}
+                                            </span>
                                         </div>
-                                    </form>
+                                    {% else %}
+                                        <form method="post" action="{% url 'dictaminar_evidencia' ev.id %}" class="mt-2 pt-1 border-top">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="filtro_estado" value="{{ estado_filtro }}">
+                                            <input type="hidden" name="filtro_funcionario" value="{{ funcionario_filtro }}">
+                                            <input type="hidden" name="filtro_q" value="{{ q }}">
+                                            <input type="text" name="observacion_revision" value="{{ ev.observacion_revision }}"
+                                                   class="form-control form-control-sm mb-1" style="font-size: 0.72rem;"
+                                                   placeholder="{% if ev.estado_revision == 'OBSERVADA' %}Observación final (obligatoria si rechaza)...{% else %}Observación de evidencia (obligatoria si observa/rechaza)...{% endif %}">
+                                            <div class="d-flex gap-1">
+                                                <button type="submit" name="accion_evidencia" value="APROBADA"
+                                                        class="btn btn-sm btn-outline-success py-0 px-2 flex-fill fw-semibold" style="font-size: 0.7rem;"
+                                                        title="Aprobar esta evidencia (cierra revisión de esta evidencia)">
+                                                    <i class="bi bi-check-circle-fill me-1"></i>Aprobar
+                                                </button>
+                                                {% if ev.estado_revision != 'OBSERVADA' %}
+                                                <button type="submit" name="accion_evidencia" value="OBSERVADA"
+                                                        class="btn btn-sm btn-outline-warning text-dark py-0 px-2 flex-fill fw-semibold" style="font-size: 0.7rem;"
+                                                        title="Solicitar antecedentes sobre esta evidencia">
+                                                    <i class="bi bi-exclamation-triangle-fill me-1"></i>Observar
+                                                </button>
+                                                {% endif %}
+                                                <button type="submit" name="accion_evidencia" value="RECHAZADA"
+                                                        class="btn btn-sm btn-outline-danger py-0 px-2 flex-fill fw-semibold" style="font-size: 0.7rem;"
+                                                        title="Rechazar esta evidencia (cierra revisión de esta evidencia)">
+                                                    <i class="bi bi-x-circle-fill me-1"></i>Rechazar
+                                                </button>
+                                            </div>
+                                        </form>
+                                    {% endif %}
                                 {% endif %}
                             </div>
                         {% empty %}
@@ -374,3 +385,4 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 {% endblock %}
+
