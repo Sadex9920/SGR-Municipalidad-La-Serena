@@ -965,6 +965,16 @@
             titulo: 'Recorrido Completo: Tubo de Compromisos',
             steps: [
                 {
+                    element: '[data-tour="tubo-selector-vista"]',
+                    popover: {
+                        title: 'Alternar entre Vista Lista y Tablero Kanban',
+                        description:
+                            'Con este botón puede cambiar en un clic entre la <strong>Vista Lista</strong> tradicional y el nuevo <strong>Tablero Kanban</strong>, manteniendo siempre sus filtros activos y las mismas reglas de trazabilidad.',
+                        side: 'bottom',
+                        align: 'end'
+                    }
+                },
+                {
                     element: '[data-tour="tubo-btn-nuevo"]',
                     popover: {
                         title: 'Ingresar Nuevo Compromiso Directo al Tubo',
@@ -989,19 +999,88 @@
                     element: '[data-tour="tubo-buscador"]',
                     closeCollapse: '#collapseNuevoCompromiso',
                     popover: {
-                        title: 'Buscador Instantáneo Inteligente y Filtro de Estado',
+                        title: 'Buscador por Código, Vecino y Funcionario Encargado',
                         description:
-                            'Filtra automáticamente mientras escribe (con espera breve de 150 ms) sin recargar la página. <strong>Normaliza tildes, puntos y guiones</strong>, por lo que puede buscar un RUT con o sin formato, un código (<em>AC-0001</em>) o un apellido.',
+                            'Funciona simultáneamente en <strong>Vista Lista y Tablero Kanban</strong> sin recargar la página. Permite buscar por código (<em>AC-0001</em>), RUT o solicitante, y filtrar directamente por <strong>Funcionario Encargado</strong> o por <strong>Estado</strong>.',
                         side: 'bottom',
                         align: 'start'
                     }
                 },
                 {
                     element: '[data-tour="tubo-tabla"]',
+                    tuboVista: 'lista',
                     popover: {
-                        title: 'Consulta Compartida, Permisos de Edición y Reasignación',
+                        title: 'Vista Lista: Consulta Compartida y Reasignación',
                         description:
-                            'Todo el equipo de la delegación puede consultar los casos del Tubo, pero la <strong>transición de estado y reasignación de responsable</strong> exige motivo obligatorio (que queda grabado automáticamente en el <em>Historial del Tubo</em>) y respeta los permisos del responsable o jefatura.',
+                            'Todo el equipo de la delegación puede consultar los casos del Tubo, pero la <strong>transición de estado y reasignación de responsable</strong> exige motivo obligatorio (grabado automáticamente en el <em>Historial del Tubo</em>) y respeta los permisos de propiedad y jefatura.',
+                        side: 'top',
+                        align: 'start'
+                    }
+                },
+                {
+                    element: '[data-tour="tubo-kpis-kanban"]',
+                    tuboVista: 'kanban',
+                    popover: {
+                        title: 'Indicadores Ejecutivos del Tablero Kanban',
+                        description:
+                            'Resume en vivo las <strong>Gestiones en Tubo</strong>, las <strong>Realizadas / Concluidas</strong> (con su <em>tasa de resolución %</em>), las gestiones <strong>En Proceso Activo</strong> y las <strong>Pendientes / Alerta</strong>. Los 4 contadores se recalculan al instante al buscar o filtrar por funcionario.',
+                        side: 'bottom',
+                        align: 'center'
+                    }
+                },
+                {
+                    element: '[data-tour="tubo-kanban-tablero"]',
+                    tuboVista: 'kanban',
+                    popover: {
+                        title: 'Tablero Kanban por Columnas de Estado',
+                        description:
+                            'Organiza visualmente cada compromiso en 4 columnas (<strong>1. Pendientes</strong>, <strong>2. En Proceso</strong>, <strong>3. Realizados</strong> y <strong>4. Vencidos / Alerta</strong>). ' +
+                            'Desde cada tarjeta puede abrir el detalle en <strong>Ver</strong>, avanzar de columna con registro de auditoría o <strong>Reasignar</strong> responsable según su perfil.',
+                        side: 'top',
+                        align: 'start'
+                    }
+                }
+            ]
+        },
+        tubo_kanban: {
+            titulo: 'Tablero Kanban y KPIs Visuales del Tubo',
+            steps: [
+                {
+                    element: '[data-tour="tubo-selector-vista"]',
+                    tuboVista: 'kanban',
+                    popover: {
+                        title: 'Selector de Vista del Tubo',
+                        description: 'Use estos botones para cambiar al instante entre el <strong>Tablero Kanban</strong> visual y la <strong>Vista Lista</strong> tradicional.',
+                        side: 'bottom',
+                        align: 'end'
+                    }
+                },
+                {
+                    element: '[data-tour="tubo-buscador"]',
+                    tuboVista: 'kanban',
+                    popover: {
+                        title: 'Filtros en Vivo del Tablero',
+                        description: 'Busque por código de actividad (ej: <em>AC-0001</em>) o seleccione un <strong>Funcionario Encargado</strong> para ver únicamente sus tarjetas y métricas en el tablero.',
+                        side: 'bottom',
+                        align: 'start'
+                    }
+                },
+                {
+                    element: '[data-tour="tubo-kpis-kanban"]',
+                    tuboVista: 'kanban',
+                    popover: {
+                        title: '4 Tarjetas KPI en Tiempo Real',
+                        description: 'Muestran el total filtrado, la tasa de resolución (%), los casos en proceso con apoyo y el foco de pendientes o vencidos.',
+                        side: 'bottom',
+                        align: 'center'
+                    }
+                },
+                {
+                    element: '[data-tour="tubo-kanban-tablero"]',
+                    tuboVista: 'kanban',
+                    popover: {
+                        title: 'Seguimiento Visual por Columnas y Acciones Rápidas',
+                        description: 'Cada tarjeta muestra código, etapa de seguimiento, solicitante, territorio, área de apoyo y encargado, con accesos rápidos a <strong>Ver</strong>, <strong>A Proceso</strong>, <strong>Realizar</strong> o <strong>Reasignar</strong>.',
                         side: 'top',
                         align: 'start'
                     }
@@ -1014,14 +1093,15 @@
                 {
                     element: '[data-tour="tubo-buscador"]',
                     popover: {
-                        title: 'Buscador Automático Normalizado',
-                        description: 'Busque por código, RUT (con o sin puntos/guion) o nombre. Además puede filtrar por estado del Tubo y ver el contador en tiempo real.',
+                        title: 'Buscador Automático por Código y Funcionario',
+                        description: 'Busque por código, RUT (con o sin puntos/guion) o nombre, y filtre por <strong>Funcionario Encargado</strong> o estado con actualización en tiempo real.',
                         side: 'bottom',
                         align: 'start'
                     }
                 },
                 {
                     element: '[data-tour="tubo-tabla"]',
+                    tuboVista: 'lista',
                     popover: {
                         title: 'Cambios de Estado y Reasignaciones con Historial',
                         description: 'Al cambiar el estado o reasignar a otro funcionario, ingrese siempre el motivo o avance y pulse <strong>OK</strong>. Cada movimiento queda auditado en Reportes y Bitácora.',
@@ -1576,11 +1656,12 @@
             permiso: 'puede_operar_o_verificar',
             icono: 'bi-kanban-fill',
             titulo: 'Tubo de Compromisos',
-            descripcion: 'Seguimiento por delegación, buscador inteligente y reasignaciones.',
+            descripcion: 'Vista Lista, Tablero Kanban visual, filtro por encargado y reasignaciones.',
             tourCompleto: 'tubo_compromisos',
             subtemas: [
+                { tourId: 'tubo_kanban', icono: 'bi-kanban-fill', titulo: 'Tablero Kanban y KPIs visuales', desc: 'Alternar vista, 4 tarjetas KPI, columnas de estado y acciones rápidas.' },
                 { tourId: 'tubo_compromisos', icono: 'bi-plus-circle-fill', titulo: 'Ingreso de compromiso y flujo completo', desc: 'Cómo registrar un nuevo compromiso con responsable y plazo.' },
-                { tourId: 'tubo_buscador_tabla', icono: 'bi-search', titulo: 'Buscador en vivo y reasignación', desc: 'Búsqueda normalizada por código/RUT/nombre y cambios con motivo.' }
+                { tourId: 'tubo_buscador_tabla', icono: 'bi-search', titulo: 'Buscador por código/encargado y vista lista', desc: 'Filtros en vivo por código, funcionario encargado y cambios con motivo.' }
             ]
         },
         {
@@ -1744,5 +1825,6 @@
         MAPA_URL_A_TOUR: MAPA_URL_A_TOUR
     };
 })(window);
+
 
 

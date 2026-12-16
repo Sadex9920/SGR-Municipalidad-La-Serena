@@ -2,20 +2,42 @@
 
 {% block content %}
 <div class="muni-card mb-4 animate-fade-up">
-    <div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-2">
         <div>
-            <h4 class="fw-bold mb-0" style="color: var(--muni-granate);"><i class="bi bi-kanban-fill me-2"></i>Tubo de Gestión de Compromisos</h4>
-            <small class="text-muted">Seguimiento colectivo de solicitudes, reasignación de responsables y transiciones de estado por delegación</small>
+            <h4 class="fw-bold mb-0" style="color: var(--muni-granate);">
+                <i class="bi bi-kanban-fill me-2"></i>Tubo de Gestión de Compromisos
+            </h4>
+            <small class="text-muted">Seguimiento colectivo de solicitudes, tablero Kanban visual, reasignación de responsables y transiciones por delegación</small>
         </div>
-        {% if not es_solo_verificador and tiene_metas_propias %}
-        <button class="btn-muni" data-tour="tubo-btn-nuevo" data-bs-toggle="collapse" data-bs-target="#collapseNuevoCompromiso">
-            <i class="bi bi-plus-circle-fill"></i> Ingresar Nuevo Compromiso
-        </button>
-        {% else %}
-        <span class="badge bg-light text-secondary border py-2 px-3">
-            <i class="bi bi-eye-fill me-1"></i>{% if es_solo_verificador %}Solo Consulta (Verificador){% else %}Sin metas propias asignadas{% endif %}
-        </span>
-        {% endif %}
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <!-- Selector de Vista: Lista vs. Tablero Kanban -->
+            <div class="sgr-view-switcher" role="group" aria-label="Cambiar vista del Tubo" data-tour="tubo-selector-vista">
+                <button type="button"
+                        id="btnVistaLista"
+                        class="sgr-view-btn {% if vista_actual != 'kanban' %}active{% endif %}"
+                        onclick="cambiarVistaTubo('lista')">
+                    <i class="bi bi-list-ul"></i>
+                    <span>Vista Lista</span>
+                </button>
+                <button type="button"
+                        id="btnVistaKanban"
+                        class="sgr-view-btn {% if vista_actual == 'kanban' %}active{% endif %}"
+                        onclick="cambiarVistaTubo('kanban')">
+                    <i class="bi bi-kanban-fill"></i>
+                    <span>Tablero Kanban</span>
+                </button>
+            </div>
+
+            {% if not es_solo_verificador and tiene_metas_propias %}
+            <button class="btn-muni" data-tour="tubo-btn-nuevo" data-bs-toggle="collapse" data-bs-target="#collapseNuevoCompromiso">
+                <i class="bi bi-plus-circle-fill"></i> Ingresar Nuevo Compromiso
+            </button>
+            {% else %}
+            <span class="badge bg-light text-secondary border py-2 px-3">
+                <i class="bi bi-eye-fill me-1"></i>{% if es_solo_verificador %}Solo Consulta (Verificador){% else %}Sin metas propias asignadas{% endif %}
+            </span>
+            {% endif %}
+        </div>
     </div>
 
     <div class="collapse {% if form.errors %}show{% endif %} mt-3 pt-3 border-top" id="collapseNuevoCompromiso">
@@ -29,6 +51,7 @@
         <div class="sgr-tour-wrap" data-tour="tubo-formulario">
         <form method="post" class="row g-3">
             {% csrf_token %}
+            <input type="hidden" name="vista" class="sgr-input-vista-actual" value="{{ vista_actual }}">
             <div class="col-md-3"><label class="small fw-bold">Fecha Actividad</label>{{ form.fecha_actividad }}</div>
             <div class="col-md-4"><label class="small fw-bold">Meta Asociada</label>{{ form.meta_asignada }}</div>
             <div class="col-md-3"><label class="small fw-bold">Tipo Actividad</label>{{ form.tipo_actividad }}</div>
@@ -52,32 +75,62 @@
     </div>
 </div>
 
-<div class="muni-card animate-fade-up delay-1">
-    <div class="sgr-tour-wrap mb-3 pb-3 border-bottom" data-tour="tubo-buscador">
-    <form method="get" action="{% url 'tubo_compromisos' %}" class="row g-2 align-items-center">
-        <div class="col-md-6">
-            <div class="input-group">
-                <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-                <input type="text" id="buscadorTubo" name="q" value="{{ q }}" class="form-control" placeholder="Buscar por código (AC-0001), RUT (con o sin puntos) o vecino..." oninput="programarFiltroTubo()">
-                <button type="button" class="btn btn-outline-secondary" onclick="limpiarBuscadorTubo()">Limpiar</button>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <select name="estado" class="form-select" onchange="this.form.submit()">
-                <option value="">Todos los estados del Tubo</option>
-                {% for cod, nombre in estados_tubo %}
-                    <option value="{{ cod }}" {% if estado_filtro == cod %}selected{% endif %}>{{ nombre }}</option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="col-md-2 text-end">
-            <span class="badge bg-light text-dark border" id="contadorResultados">
-                Mostrando {{ compromisos|length }} registro(s)
-            </span>
-        </div>
-    </form>
-    </div>
+<!-- ==================== PANEL DE FILTROS COMPARTIDO (LISTA Y KANBAN) ==================== -->
+<div class="muni-card mb-4 animate-fade-up delay-1">
+    <div class="sgr-tour-wrap" data-tour="tubo-buscador">
+        <form method="get" action="{% url 'tubo_compromisos' %}" id="formFiltrosTubo" class="row g-2 align-items-center">
+            <input type="hidden" name="vista" id="inputVistaFiltros" class="sgr-input-vista-actual" value="{{ vista_actual }}">
 
+            <div class="col-lg-5 col-md-12">
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+                    <input type="text"
+                           id="buscadorTubo"
+                           name="q"
+                           value="{{ q }}"
+                           class="form-control border-start-0"
+                           placeholder="Buscar por código (AC-0001), funcionario, RUT o vecino..."
+                           oninput="programarFiltroTubo()">
+                    <button type="button" class="btn btn-outline-secondary" onclick="limpiarFiltrosTubo()" title="Limpiar todos los filtros">
+                        Limpiar
+                    </button>
+                </div>
+            </div>
+
+            <div class="col-lg-3 col-md-6">
+                <select name="responsable"
+                        id="filtroResponsableTubo"
+                        class="form-select"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar funcionario encargado..."
+                        onchange="filtrarEnVivo()">
+                    <option value="">Todos los funcionarios</option>
+                    {% for f in funcionarios_tubo %}
+                        <option value="{{ f.id }}" {% if responsable_filtro == f.id|stringformat:"s" %}selected{% endif %}>{{ f.nombre_completo }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="col-lg-2 col-md-4">
+                <select name="estado" id="filtroEstadoTubo" class="form-select" onchange="filtrarEnVivo()">
+                    <option value="">Todos los estados</option>
+                    {% for cod, nombre in estados_tubo %}
+                        <option value="{{ cod }}" {% if estado_filtro == cod %}selected{% endif %}>{{ nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="col-lg-2 col-md-2 text-lg-end">
+                <span class="badge bg-light text-dark border py-2 px-2 w-100 text-truncate" id="contadorResultados">
+                    Mostrando {{ compromisos|length }} registro(s)
+                </span>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ==================== VISTA 1: TABLA TRADICIONAL (LISTA) ==================== -->
+<div id="contenedorVistaLista" class="muni-card animate-fade-up delay-1 {% if vista_actual == 'kanban' %}d-none{% endif %}">
     <div class="table-responsive" data-tour="tubo-tabla">
         <table class="table-muni" id="tablaTubo">
             <thead>
@@ -93,15 +146,25 @@
             </thead>
             <tbody id="cuerpoTablaTubo">
                 {% for c in compromisos %}
-                    <tr class="fila-dato">
-                        <td class="fw-bold">{{ c.codigo }}</td>
+                    <tr class="fila-dato"
+                        data-codigo="{{ c.codigo }}"
+                        data-responsable-id="{{ c.responsable_tubo_id }}"
+                        data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                        data-estado="{{ c.estado_tubo }}">
+                        <td class="fw-bold">
+                            <div>{{ c.codigo }}</div>
+                            <a href="{% url 'seguimiento_detalle' c.id %}" class="small text-decoration-none" style="color: var(--muni-crimson); font-size: 0.72rem;">
+                                <i class="bi bi-diagram-3 me-1"></i>Etapa {{ c.etapa_seguimiento }}/5
+                            </a>
+                        </td>
                         <td>
                             <div class="fw-semibold">{{ c.solicitante_nombre }}</div>
                             <small class="text-muted">{{ c.territorio.nombre }}</small>
                             {% if c.solicitante_rut %}<small class="d-block text-secondary"><i class="bi bi-person-vcard me-1"></i>{{ c.solicitante_rut }}</small>{% endif %}
                         </td>
                         <td>
-                            <div>{{ c.descripcion }}</div>
+                            <div class="fw-semibold small text-dark">{{ c.tipo_actividad }}</div>
+                            <div class="small text-secondary">{{ c.descripcion }}</div>
                             {% if c.avances_observaciones %}<small class="text-muted d-block mt-1"><i class="bi bi-chat-left-text me-1"></i>{{ c.avances_observaciones }}</small>{% endif %}
                         </td>
                         <td>
@@ -112,6 +175,10 @@
                         <td>
                             {% if c.estado_tubo == 'CERRADO' %}
                                 <span class="badge bg-success"><i class="bi bi-lock-fill me-1"></i>{{ c.get_estado_tubo_display }}</span>
+                            {% elif c.estado_tubo == 'REALIZADO' %}
+                                <span class="badge bg-success bg-opacity-75">{{ c.get_estado_tubo_display }}</span>
+                            {% elif c.estado_tubo == 'EN_PROCESO' %}
+                                <span class="badge bg-warning text-dark">{{ c.get_estado_tubo_display }}</span>
                             {% elif c.estado_tubo == 'VENCIDO' %}
                                 <span class="badge bg-danger">{{ c.get_estado_tubo_display }}</span>
                             {% else %}
@@ -127,6 +194,7 @@
                                 {% if puede_reasignar_tubo %}
                                 <form method="post" action="{% url 'cambiar_estado_compromiso' c.id %}" class="d-flex flex-column gap-1">
                                     {% csrf_token %}
+                                    <input type="hidden" name="vista" value="lista">
                                     <small class="text-danger fw-semibold" style="font-size: 0.7rem;">
                                         <i class="bi bi-exclamation-octagon-fill me-1"></i>Compromiso Vencido · Solo reasignación (dictamen en Verificación)
                                     </small>
@@ -152,6 +220,7 @@
                                 {% if puede_reasignar_tubo %}
                                 <form method="post" action="{% url 'cambiar_estado_compromiso' c.id %}" class="d-flex flex-column gap-1">
                                     {% csrf_token %}
+                                    <input type="hidden" name="vista" value="lista">
                                     <small class="text-success fw-semibold" style="font-size: 0.7rem;">
                                         <i class="bi bi-check2-circle me-1"></i>Realizado (Etapa 4) · En espera de Verificación (solo reasignación)
                                     </small>
@@ -176,6 +245,7 @@
                             {% elif c.responsable_tubo_id == func_actual_id %}
                                 <form method="post" action="{% url 'cambiar_estado_compromiso' c.id %}" class="sgr-tubo-inline-form">
                                     {% csrf_token %}
+                                    <input type="hidden" name="vista" value="lista">
                                     <select name="nuevo_estado" class="form-select form-select-sm" title="Estado operativo del Tubo">
                                         {% for cod, label in estados_tubo_operativos %}
                                             <option value="{{ cod }}" {% if c.estado_tubo == cod %}selected{% endif %}>{{ label }}</option>
@@ -203,6 +273,7 @@
                             {% elif puede_reasignar_tubo %}
                                 <form method="post" action="{% url 'cambiar_estado_compromiso' c.id %}" class="d-flex flex-column gap-1">
                                     {% csrf_token %}
+                                    <input type="hidden" name="vista" value="lista">
                                     <small class="text-muted" style="font-size: 0.7rem;">
                                         <i class="bi bi-arrow-left-right me-1" style="color: var(--muni-crimson);"></i>Solo reasignación (estado exclusivo de {{ c.responsable_tubo.nombre_completo }})
                                     </small>
@@ -235,7 +306,7 @@
                 {% endfor %}
                 <tr id="filaSinResultados" style="display: none;">
                     <td colspan="7" class="text-center text-muted py-4">
-                        <i class="bi bi-search me-1"></i>No existen coincidencias para la búsqueda ingresada.
+                        <i class="bi bi-search me-1"></i>No existen coincidencias para los filtros ingresados.
                     </td>
                 </tr>
             </tbody>
@@ -243,24 +314,453 @@
     </div>
 </div>
 
+<!-- ==================== VISTA 2: TABLERO KANBAN INSTITUCIONAL ==================== -->
+<div id="contenedorVistaKanban" class="{% if vista_actual != 'kanban' %}d-none{% endif %}">
+
+    <!-- 4 Tarjetas KPI Resumen del Tubo (Actualización en vivo con los filtros) -->
+    <div class="row g-3 mb-4" data-tour="tubo-kpis-kanban">
+        <div class="col-6 col-xl-3">
+            <div class="sgr-kanban-kpi sgr-kpi-total">
+                <div class="sgr-kanban-kpi-label">GESTIONES EN TUBO</div>
+                <div class="sgr-kanban-kpi-value" id="kpiKanbanTotal">{{ kanban_kpi.total }}</div>
+                <div class="sgr-kanban-kpi-sub">Derivadas para seguimiento</div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="sgr-kanban-kpi sgr-kpi-done">
+                <div class="sgr-kanban-kpi-label">REALIZADAS / CONCLUIDAS</div>
+                <div class="sgr-kanban-kpi-value" id="kpiKanbanRealizadas">{{ kanban_kpi.realizados }}</div>
+                <div class="sgr-kanban-kpi-sub">Tasa de resolución: <strong id="kpiKanbanTasa">{{ kanban_kpi.tasa_resolucion }}%</strong></div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="sgr-kanban-kpi sgr-kpi-progress">
+                <div class="sgr-kanban-kpi-label">EN PROCESO ACTIVO</div>
+                <div class="sgr-kanban-kpi-value" id="kpiKanbanProceso">{{ kanban_kpi.en_proceso }}</div>
+                <div class="sgr-kanban-kpi-sub">Con cuadrilla o áreas de apoyo</div>
+            </div>
+        </div>
+        <div class="col-6 col-xl-3">
+            <div class="sgr-kanban-kpi sgr-kpi-alert">
+                <div class="sgr-kanban-kpi-label">PENDIENTES / ALERTA</div>
+                <div class="sgr-kanban-kpi-value" id="kpiKanbanPendientesAlerta">{{ kanban_kpi.pendientes_alerta }}</div>
+                <div class="sgr-kanban-kpi-sub" id="kpiKanbanAlertaDetalle">
+                    {{ kanban_kpi.solo_pendientes }} pendiente(s) · {{ kanban_kpi.solo_vencidos }} vencido(s)
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tablero de 4 Columnas por Estado -->
+    <div class="sgr-kanban-board" data-tour="tubo-kanban-tablero">
+
+        <!-- COLUMNA 1: PENDIENTES -->
+        <section class="sgr-kanban-col sgr-col-pendiente" data-kanban-col="PENDIENTE">
+            <header class="sgr-kanban-col-header">
+                <span class="sgr-kanban-col-title">
+                    <i class="bi bi-inbox-fill me-1"></i>1. PENDIENTES
+                </span>
+                <span class="sgr-kanban-col-count" id="countColPendiente">{{ kanban_pendientes|length }}</span>
+            </header>
+            <div class="sgr-kanban-col-body">
+                {% for c in kanban_pendientes %}
+                <article class="sgr-kanban-card sgr-card-pendiente"
+                         data-codigo="{{ c.codigo }}"
+                         data-responsable-id="{{ c.responsable_tubo_id }}"
+                         data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                         data-estado="{{ c.estado_tubo }}"
+                         data-search="{{ c.codigo }} {{ c.tipo_actividad }} {{ c.descripcion }} {{ c.solicitante_nombre }} {{ c.solicitante_rut }} {{ c.territorio.nombre }} {{ c.area_apoyo }} {{ c.responsable_tubo.nombre_completo }}">
+                    <div class="sgr-kcard-top">
+                        <span class="sgr-kcard-code">{{ c.codigo }}</span>
+                        <span class="sgr-kcard-stage">Etapa {{ c.etapa_seguimiento }}/5</span>
+                    </div>
+                    <h6 class="sgr-kcard-title">{{ c.tipo_actividad }}</h6>
+                    <p class="sgr-kcard-desc">{{ c.descripcion|truncatechars:105 }}</p>
+                    <div class="sgr-kcard-meta">
+                        <div><strong>Solicitante:</strong> {{ c.solicitante_nombre }}</div>
+                        <div><strong>Territorio:</strong> {{ c.territorio.nombre }}</div>
+                        {% if c.area_apoyo %}
+                        <div class="sgr-kcard-apoyo"><i class="bi bi-building-gear me-1"></i><strong>Apoyo:</strong> {{ c.area_apoyo }}</div>
+                        {% endif %}
+                        {% if c.fecha_compromiso %}
+                        <div class="sgr-kcard-date">
+                            <i class="bi bi-calendar-event me-1"></i>Compromiso: {{ c.fecha_compromiso|date:"d/m/Y" }}
+                            {% if c.dias_plazo_info %}
+                                <span class="ms-1 text-muted">({{ c.dias_plazo_info.texto }})</span>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    <div class="sgr-kcard-footer">
+                        <div class="sgr-kcard-resp" title="{{ c.responsable_tubo.nombre_completo }}">
+                            <i class="bi bi-person-circle me-1"></i>
+                            <span>{{ c.responsable_tubo.nombre_completo }}</span>
+                        </div>
+                        <div class="sgr-kcard-actions">
+                            <a href="{% url 'seguimiento_detalle' c.id %}" class="sgr-kbtn sgr-kbtn-ver" title="Ver detalle y evidencias">Ver</a>
+                            {% if c.responsable_tubo_id == func_actual_id and not c.esta_cerrada_o_finalizada %}
+                            <button type="button"
+                                    class="sgr-kbtn sgr-kbtn-proceso"
+                                    onclick="abrirModalKanbanEstado('{% url 'cambiar_estado_compromiso' c.id %}', '{{ c.codigo|escapejs }}', 'EN_PROCESO', 'Pasar a En Proceso')">
+                                A Proceso
+                            </button>
+                            {% elif puede_reasignar_tubo and not c.esta_cerrada_o_finalizada %}
+                            <button type="button"
+                                    class="sgr-kbtn sgr-kbtn-reasignar"
+                                    title="Reasignar responsable"
+                                    onclick="abrirModalKanbanReasignar('{% url 'cambiar_estado_compromiso' c.id %}', '{{ c.codigo|escapejs }}', '{{ c.responsable_tubo_id }}', '{{ c.responsable_tubo.nombre_completo|escapejs }}')">
+                                <i class="bi bi-arrow-left-right"></i>
+                            </button>
+                            {% endif %}
+                        </div>
+                    </div>
+                </article>
+                {% endfor %}
+                <div class="sgr-kanban-empty {% if kanban_pendientes %}d-none{% endif %}" data-empty-col="PENDIENTE">
+                    <i class="bi bi-check2-circle d-block mb-1 fs-5 opacity-50"></i>
+                    Sin compromisos pendientes
+                </div>
+            </div>
+        </section>
+
+        <!-- COLUMNA 2: EN PROCESO -->
+        <section class="sgr-kanban-col sgr-col-proceso" data-kanban-col="EN_PROCESO">
+            <header class="sgr-kanban-col-header">
+                <span class="sgr-kanban-col-title">
+                    <i class="bi bi-gear-wide-connected me-1"></i>2. EN PROCESO
+                </span>
+                <span class="sgr-kanban-col-count" id="countColProceso">{{ kanban_en_proceso|length }}</span>
+            </header>
+            <div class="sgr-kanban-col-body">
+                {% for c in kanban_en_proceso %}
+                <article class="sgr-kanban-card sgr-card-proceso"
+                         data-codigo="{{ c.codigo }}"
+                         data-responsable-id="{{ c.responsable_tubo_id }}"
+                         data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                         data-estado="{{ c.estado_tubo }}"
+                         data-search="{{ c.codigo }} {{ c.tipo_actividad }} {{ c.descripcion }} {{ c.solicitante_nombre }} {{ c.solicitante_rut }} {{ c.territorio.nombre }} {{ c.area_apoyo }} {{ c.responsable_tubo.nombre_completo }}">
+                    <div class="sgr-kcard-top">
+                        <span class="sgr-kcard-code">{{ c.codigo }}</span>
+                        <span class="sgr-kcard-stage">Etapa {{ c.etapa_seguimiento }}/5</span>
+                    </div>
+                    <h6 class="sgr-kcard-title">{{ c.tipo_actividad }}</h6>
+                    <p class="sgr-kcard-desc">{{ c.descripcion|truncatechars:105 }}</p>
+                    <div class="sgr-kcard-meta">
+                        <div><strong>Solicitante:</strong> {{ c.solicitante_nombre }}</div>
+                        <div><strong>Territorio:</strong> {{ c.territorio.nombre }}</div>
+                        {% if c.area_apoyo %}
+                        <div class="sgr-kcard-apoyo"><i class="bi bi-building-gear me-1"></i><strong>Apoyo:</strong> {{ c.area_apoyo }}</div>
+                        {% endif %}
+                        {% if c.fecha_compromiso %}
+                        <div class="sgr-kcard-date">
+                            <i class="bi bi-calendar-event me-1"></i>Compromiso: {{ c.fecha_compromiso|date:"d/m/Y" }}
+                            {% if c.dias_plazo_info %}
+                                <span class="ms-1 text-muted">({{ c.dias_plazo_info.texto }})</span>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    <div class="sgr-kcard-footer">
+                        <div class="sgr-kcard-resp" title="{{ c.responsable_tubo.nombre_completo }}">
+                            <i class="bi bi-person-circle me-1"></i>
+                            <span>{{ c.responsable_tubo.nombre_completo }}</span>
+                        </div>
+                        <div class="sgr-kcard-actions">
+                            <a href="{% url 'seguimiento_detalle' c.id %}" class="sgr-kbtn sgr-kbtn-ver" title="Ver detalle y evidencias">Ver</a>
+                            {% if c.responsable_tubo_id == func_actual_id and not c.esta_cerrada_o_finalizada %}
+                            <a href="{% url 'seguimiento_detalle' c.id %}"
+                               class="sgr-kbtn sgr-kbtn-realizar"
+                               title="Cargar evidencia de término (Etapa 4) para marcar como Realizado">
+                                Realizar
+                            </a>
+                            <button type="button"
+                                    class="sgr-kbtn sgr-kbtn-reasignar"
+                                    title="Volver a Pendiente"
+                                    onclick="abrirModalKanbanEstado('{% url 'cambiar_estado_compromiso' c.id %}', '{{ c.codigo|escapejs }}', 'PENDIENTE', 'Devolver a Pendiente')">
+                                <i class="bi bi-arrow-counterclockwise"></i>
+                            </button>
+                            {% elif puede_reasignar_tubo and not c.esta_cerrada_o_finalizada %}
+                            <button type="button"
+                                    class="sgr-kbtn sgr-kbtn-reasignar"
+                                    title="Reasignar responsable"
+                                    onclick="abrirModalKanbanReasignar('{% url 'cambiar_estado_compromiso' c.id %}', '{{ c.codigo|escapejs }}', '{{ c.responsable_tubo_id }}', '{{ c.responsable_tubo.nombre_completo|escapejs }}')">
+                                <i class="bi bi-arrow-left-right"></i>
+                            </button>
+                            {% endif %}
+                        </div>
+                    </div>
+                </article>
+                {% endfor %}
+                <div class="sgr-kanban-empty {% if kanban_en_proceso %}d-none{% endif %}" data-empty-col="EN_PROCESO">
+                    <i class="bi bi-hourglass-split d-block mb-1 fs-5 opacity-50"></i>
+                    Sin gestiones en proceso
+                </div>
+            </div>
+        </section>
+
+        <!-- COLUMNA 3: REALIZADOS / CONCLUIDOS -->
+        <section class="sgr-kanban-col sgr-col-realizado" data-kanban-col="REALIZADO">
+            <header class="sgr-kanban-col-header">
+                <span class="sgr-kanban-col-title">
+                    <i class="bi bi-check-circle-fill me-1"></i>3. REALIZADOS
+                </span>
+                <span class="sgr-kanban-col-count" id="countColRealizado">{{ kanban_realizados|length }}</span>
+            </header>
+            <div class="sgr-kanban-col-body">
+                {% for c in kanban_realizados %}
+                <article class="sgr-kanban-card sgr-card-realizado"
+                         data-codigo="{{ c.codigo }}"
+                         data-responsable-id="{{ c.responsable_tubo_id }}"
+                         data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                         data-estado="{{ c.estado_tubo }}"
+                         data-search="{{ c.codigo }} {{ c.tipo_actividad }} {{ c.descripcion }} {{ c.solicitante_nombre }} {{ c.solicitante_rut }} {{ c.territorio.nombre }} {{ c.area_apoyo }} {{ c.responsable_tubo.nombre_completo }}">
+                    <div class="sgr-kcard-top">
+                        <span class="sgr-kcard-code">{{ c.codigo }}</span>
+                        {% if c.estado_tubo == 'CERRADO' %}
+                            <span class="sgr-kcard-stage sgr-stage-cerrado"><i class="bi bi-lock-fill me-1"></i>Cerrado</span>
+                        {% else %}
+                            <span class="sgr-kcard-stage sgr-stage-verif">En Verificación</span>
+                        {% endif %}
+                    </div>
+                    <h6 class="sgr-kcard-title">{{ c.tipo_actividad }}</h6>
+                    <p class="sgr-kcard-desc">{{ c.descripcion|truncatechars:105 }}</p>
+                    <div class="sgr-kcard-meta">
+                        <div><strong>Solicitante:</strong> {{ c.solicitante_nombre }}</div>
+                        <div><strong>Territorio:</strong> {{ c.territorio.nombre }}</div>
+                        <div class="text-muted"><i class="bi bi-person-check me-1"></i><strong>Encargado:</strong> {{ c.responsable_tubo.nombre_completo }}</div>
+                    </div>
+                    <div class="sgr-kcard-footer">
+                        <span class="sgr-kcard-status-done">
+                            {% if c.estado_tubo == 'CERRADO' %}
+                                <i class="bi bi-patch-check-fill me-1"></i>Concluido
+                            {% else %}
+                                <i class="bi bi-check2-circle me-1"></i>Realizado
+                            {% endif %}
+                        </span>
+                        <div class="sgr-kcard-actions">
+                            {% if c.estado_tubo == 'REALIZADO' and puede_reasignar_tubo %}
+                            <button type="button"
+                                    class="sgr-kbtn sgr-kbtn-reasignar"
+                                    title="Reasignar responsable"
+                                    onclick="abrirModalKanbanReasignar('{% url 'cambiar_estado_compromiso' c.id %}', '{{ c.codigo|escapejs }}', '{{ c.responsable_tubo_id }}', '{{ c.responsable_tubo.nombre_completo|escapejs }}')">
+                                <i class="bi bi-arrow-left-right"></i>
+                            </button>
+                            {% endif %}
+                            <a href="{% url 'seguimiento_detalle' c.id %}" class="sgr-kbtn sgr-kbtn-ver">Ver Detalle</a>
+                        </div>
+                    </div>
+                </article>
+                {% endfor %}
+                <div class="sgr-kanban-empty {% if kanban_realizados %}d-none{% endif %}" data-empty-col="REALIZADO">
+                    <i class="bi bi-award d-block mb-1 fs-5 opacity-50"></i>
+                    Sin gestiones concluidas
+                </div>
+            </div>
+        </section>
+
+        <!-- COLUMNA 4: VENCIDOS / ALERTA -->
+        <section class="sgr-kanban-col sgr-col-vencido" data-kanban-col="VENCIDO">
+            <header class="sgr-kanban-col-header">
+                <span class="sgr-kanban-col-title">
+                    <i class="bi bi-exclamation-triangle-fill me-1"></i>4. VENCIDOS / ALERTA
+                </span>
+                <span class="sgr-kanban-col-count" id="countColVencido">{{ kanban_vencidos|length }}</span>
+            </header>
+            <div class="sgr-kanban-col-body">
+                {% for c in kanban_vencidos %}
+                <article class="sgr-kanban-card sgr-card-vencido"
+                         data-codigo="{{ c.codigo }}"
+                         data-responsable-id="{{ c.responsable_tubo_id }}"
+                         data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                         data-estado="{{ c.estado_tubo }}"
+                         data-search="{{ c.codigo }} {{ c.tipo_actividad }} {{ c.descripcion }} {{ c.solicitante_nombre }} {{ c.solicitante_rut }} {{ c.territorio.nombre }} {{ c.area_apoyo }} {{ c.responsable_tubo.nombre_completo }}">
+                    <div class="sgr-kcard-top">
+                        <span class="sgr-kcard-code sgr-code-danger">{{ c.codigo }}</span>
+                        <span class="sgr-kcard-stage sgr-stage-danger">
+                            {% if c.dias_plazo_info %}{{ c.dias_plazo_info.texto }}{% else %}Vencido{% endif %}
+                        </span>
+                    </div>
+                    <h6 class="sgr-kcard-title">{{ c.tipo_actividad }}</h6>
+                    <p class="sgr-kcard-desc">{{ c.descripcion|truncatechars:105 }}</p>
+                    <div class="sgr-kcard-meta">
+                        <div><strong>Solicitante:</strong> {{ c.solicitante_nombre }}</div>
+                        <div><strong>Territorio:</strong> {{ c.territorio.nombre }}</div>
+                        {% if c.area_apoyo %}
+                        <div class="sgr-kcard-apoyo"><i class="bi bi-building-gear me-1"></i><strong>Apoyo:</strong> {{ c.area_apoyo }}</div>
+                        {% endif %}
+                        {% if c.fecha_compromiso %}
+                        <div class="text-danger fw-semibold" style="font-size: 0.74rem;">
+                            <i class="bi bi-calendar-x-fill me-1"></i>Venció el {{ c.fecha_compromiso|date:"d/m/Y" }}
+                        </div>
+                        {% endif %}
+                    </div>
+                    <div class="sgr-kcard-footer">
+                        <div class="sgr-kcard-resp" title="{{ c.responsable_tubo.nombre_completo }}">
+                            <i class="bi bi-person-circle me-1"></i>
+                            <span>{{ c.responsable_tubo.nombre_completo }}</span>
+                        </div>
+                        <div class="sgr-kcard-actions">
+                            <a href="{% url 'seguimiento_detalle' c.id %}" class="sgr-kbtn sgr-kbtn-ver">Ver</a>
+                            {% if puede_reasignar_tubo %}
+                            <button type="button"
+                                    class="sgr-kbtn sgr-kbtn-danger"
+                                    title="Reasignar compromiso vencido"
+                                    onclick="abrirModalKanbanReasignar('{% url 'cambiar_estado_compromiso' c.id %}', '{{ c.codigo|escapejs }}', '{{ c.responsable_tubo_id }}', '{{ c.responsable_tubo.nombre_completo|escapejs }}')">
+                                Reasignar
+                            </button>
+                            {% endif %}
+                        </div>
+                    </div>
+                </article>
+                {% endfor %}
+                <div class="sgr-kanban-empty {% if kanban_vencidos %}d-none{% endif %}" data-empty-col="VENCIDO">
+                    <i class="bi bi-shield-check d-block mb-1 fs-5 opacity-50"></i>
+                    Sin compromisos vencidos
+                </div>
+            </div>
+        </section>
+    </div>
+
+    {% if kanban_no_aplica %}
+    <div class="muni-card mt-3 py-3" id="bloqueKanbanNoAplica">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="small fw-bold text-secondary">
+                <i class="bi bi-slash-circle me-1"></i>Compromisos marcados como «No Aplica»
+            </span>
+            <span class="badge bg-secondary" id="countColNoAplica">{{ kanban_no_aplica|length }}</span>
+        </div>
+        <div class="row g-2">
+            {% for c in kanban_no_aplica %}
+            <div class="col-md-4 col-lg-3">
+                <article class="sgr-kanban-card sgr-card-neutral mb-0"
+                         data-codigo="{{ c.codigo }}"
+                         data-responsable-id="{{ c.responsable_tubo_id }}"
+                         data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                         data-estado="{{ c.estado_tubo }}"
+                         data-search="{{ c.codigo }} {{ c.tipo_actividad }} {{ c.descripcion }} {{ c.solicitante_nombre }} {{ c.solicitante_rut }} {{ c.territorio.nombre }} {{ c.area_apoyo }} {{ c.responsable_tubo.nombre_completo }}">
+                    <div class="sgr-kcard-top">
+                        <span class="sgr-kcard-code">{{ c.codigo }}</span>
+                        <span class="sgr-kcard-stage">No Aplica</span>
+                    </div>
+                    <h6 class="sgr-kcard-title mb-1">{{ c.tipo_actividad }}</h6>
+                    <div class="sgr-kcard-footer mt-2 pt-2">
+                        <div class="sgr-kcard-resp"><span>{{ c.responsable_tubo.nombre_completo }}</span></div>
+                        <a href="{% url 'seguimiento_detalle' c.id %}" class="sgr-kbtn sgr-kbtn-ver">Ver</a>
+                    </div>
+                </article>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<!-- ==================== MODAL RÁPIDO PARA ACCIONES DEL TABLERO KANBAN ==================== -->
+<div class="modal fade" id="modalAccionKanban" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 14px; overflow: hidden;">
+            <div class="modal-header text-white py-3" style="background: linear-gradient(135deg, var(--muni-crimson) 0%, var(--muni-granate) 100%);">
+                <h6 class="modal-title fw-bold mb-0" id="modalKanbanTitulo">
+                    <i class="bi bi-kanban-fill me-2"></i>Actualizar Compromiso
+                </h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <form method="post" id="formAccionKanban" action="">
+                {% csrf_token %}
+                <input type="hidden" name="vista" value="kanban">
+                <input type="hidden" name="filtro_q" id="modalKanbanFiltroQ" value="">
+                <input type="hidden" name="filtro_responsable" id="modalKanbanFiltroResp" value="">
+                <input type="hidden" name="filtro_estado" id="modalKanbanFiltroEst" value="">
+                <input type="hidden" name="nuevo_estado" id="modalKanbanNuevoEstado" value="">
+
+                <div class="modal-body p-4">
+                    <div class="alert alert-light border py-2 px-3 small mb-3" id="modalKanbanResumen">
+                        Confirmar transición de estado en el Tubo de Compromisos.
+                    </div>
+
+                    <div id="grupoModalResponsable" class="mb-3 d-none">
+                        <label class="form-label small fw-bold text-dark">Nuevo Funcionario Responsable</label>
+                        <select name="nuevo_responsable" id="modalKanbanSelectResp" class="form-select form-select-sm">
+                            {% for f in funcionarios_tubo %}
+                                <option value="{{ f.id }}">{{ f.nombre_completo }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold text-dark">Motivo / Observación de Auditoría <span class="text-danger">*</span></label>
+                        <textarea name="observacion" id="modalKanbanObs" rows="3" class="form-control form-control-sm"
+                                  placeholder="Indique el avance, derivación o motivo del cambio (quedará registrado en el Historial del Tubo)..." required></textarea>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-1 mt-2" id="chipsObservacionRapida">
+                        <button type="button" class="btn btn-sm btn-light border py-0 px-2" style="font-size: 0.72rem;"
+                                onclick="usarTextoRapidoKanban('En gestión activa con cuadrilla o área de apoyo.')">
+                            + En gestión con área de apoyo
+                        </button>
+                        <button type="button" class="btn btn-sm btn-light border py-0 px-2" style="font-size: 0.72rem;"
+                                onclick="usarTextoRapidoKanban('Visita en terreno programada con el solicitante.')">
+                            + Visita en terreno programada
+                        </button>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2 px-4">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-sm text-white fw-semibold px-3" style="background: var(--muni-crimson);">
+                        <i class="bi bi-check2-circle me-1"></i>Guardar Cambio
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <script>
     var timerBusqueda = null;
-    var busquedaServidorActiva = "{{ q|escapejs }}".trim().length > 0;
+    var vistaActualTubo = "{{ vista_actual|escapejs }}" === "kanban" ? "kanban" : "lista";
+    var filtrosServidorActivos = ("{{ q|escapejs }}".trim().length > 0)
+        || ("{{ responsable_filtro|escapejs }}".trim().length > 0)
+        || ("{{ estado_filtro|escapejs }}".trim().length > 0);
     var urlBaseTubo = "{% url 'tubo_compromisos' %}";
 
-    function recargarSinBusquedaServidor() {
-        var selectEstado = document.querySelector('select[name="estado"]');
-        var estadoVal = selectEstado ? selectEstado.value.trim() : "";
-        window.location.href = estadoVal
-            ? (urlBaseTubo + "?estado=" + encodeURIComponent(estadoVal))
-            : urlBaseTubo;
+    function cambiarVistaTubo(nuevaVista, opciones) {
+        var opts = opciones || {};
+        vistaActualTubo = (nuevaVista === 'kanban') ? 'kanban' : 'lista';
+
+        var contLista = document.getElementById('contenedorVistaLista');
+        var contKanban = document.getElementById('contenedorVistaKanban');
+        var btnLista = document.getElementById('btnVistaLista');
+        var btnKanban = document.getElementById('btnVistaKanban');
+
+        if (contLista) contLista.classList.toggle('d-none', vistaActualTubo === 'kanban');
+        if (contKanban) contKanban.classList.toggle('d-none', vistaActualTubo !== 'kanban');
+        if (btnLista) btnLista.classList.toggle('active', vistaActualTubo !== 'kanban');
+        if (btnKanban) btnKanban.classList.toggle('active', vistaActualTubo === 'kanban');
+
+        document.querySelectorAll('.sgr-input-vista-actual').forEach(function (inp) {
+            inp.value = vistaActualTubo;
+        });
+
+        if (!opts.skipUrl && window.history && window.history.replaceState) {
+            var params = new URLSearchParams(window.location.search);
+            if (vistaActualTubo === 'kanban') {
+                params.set('vista', 'kanban');
+            } else {
+                params.delete('vista');
+            }
+            var qs = params.toString();
+            window.history.replaceState({}, '', window.location.pathname + (qs ? ('?' + qs) : ''));
+        }
+        filtrarEnVivo();
     }
+    window.cambiarVistaTubo = cambiarVistaTubo;
 
     function normalizarTexto(str) {
-        return str
+        return (str || '')
+            .toString()
             .toLowerCase()
             .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[̀-ͯ]/g, "")
             .replace(/\./g, "")
             .replace(/-/g, "")
             .trim();
@@ -268,56 +768,211 @@
 
     function programarFiltroTubo() {
         clearTimeout(timerBusqueda);
-        timerBusqueda = setTimeout(filtrarEnVivo, 180);
+        timerBusqueda = setTimeout(filtrarEnVivo, 150);
     }
 
     function filtrarEnVivo() {
         var input = document.getElementById("buscadorTubo");
-        if (busquedaServidorActiva && input.value.trim() === "") {
-            recargarSinBusquedaServidor();
-            return;
-        }
-        var filtro = normalizarTexto(input.value);
+        var selResp = document.getElementById("filtroResponsableTubo");
+        var selEst = document.getElementById("filtroEstadoTubo");
+
+        var filtroTxt = normalizarTexto(input ? input.value : "");
+        var respId = selResp ? selResp.value.trim() : "";
+        var estadoVal = selEst ? selEst.value.trim() : "";
+
+        // 1. Filtrar Vista Lista
         var filas = document.querySelectorAll("#cuerpoTablaTubo tr.fila-dato");
         var filaVacia = document.getElementById("filaSinResultados");
-        var contador = document.getElementById("contadorResultados");
-        var visibles = 0;
+        var visiblesLista = 0;
 
-        filas.forEach(function(fila) {
-            var textoNormalizado = normalizarTexto(fila.textContent);
-            if (textoNormalizado.indexOf(filtro) > -1) {
-                fila.style.display = "";
-                visibles++;
+        filas.forEach(function (fila) {
+            var okTxt = !filtroTxt || normalizarTexto(fila.textContent).indexOf(filtroTxt) > -1;
+            var okResp = !respId || fila.dataset.responsableId === respId;
+            var okEst = !estadoVal || fila.dataset.estado === estadoVal;
+            var ok = okTxt && okResp && okEst;
+            fila.style.display = ok ? "" : "none";
+            if (ok) visiblesLista++;
+        });
+
+        if (filaVacia) {
+            filaVacia.style.display = (visiblesLista === 0 && filas.length > 0) ? "" : "none";
+        }
+
+        // 2. Filtrar Vista Kanban y recalcular contadores + KPIs en tiempo real
+        var cards = document.querySelectorAll("#contenedorVistaKanban .sgr-kanban-card");
+        var conteos = { PENDIENTE: 0, EN_PROCESO: 0, REALIZADO: 0, VENCIDO: 0, NO_APLICA: 0 };
+        var visiblesKanban = 0;
+
+        cards.forEach(function (card) {
+            var textoCard = card.dataset.search || card.textContent;
+            var okTxt = !filtroTxt || normalizarTexto(textoCard).indexOf(filtroTxt) > -1;
+            var okResp = !respId || card.dataset.responsableId === respId;
+            var est = card.dataset.estado || "";
+            var okEst = !estadoVal || est === estadoVal;
+            var ok = okTxt && okResp && okEst;
+
+            var colWrap = card.closest('.col-md-4');
+            if (colWrap) {
+                colWrap.classList.toggle('d-none', !ok);
             } else {
-                fila.style.display = "none";
+                card.classList.toggle('d-none', !ok);
+            }
+
+            if (ok) {
+                visiblesKanban++;
+                if (est === 'REALIZADO' || est === 'CERRADO') {
+                    conteos.REALIZADO++;
+                } else if (conteos.hasOwnProperty(est)) {
+                    conteos[est]++;
+                }
             }
         });
 
-        if (contador) {
-            contador.textContent = "Mostrando " + visibles + " registro(s)";
+        // Actualizar badges por columna y estados vacíos
+        var mapaCol = [
+            { key: 'PENDIENTE', countId: 'countColPendiente' },
+            { key: 'EN_PROCESO', countId: 'countColProceso' },
+            { key: 'REALIZADO', countId: 'countColRealizado' },
+            { key: 'VENCIDO', countId: 'countColVencido' }
+        ];
+        mapaCol.forEach(function (cfg) {
+            var badge = document.getElementById(cfg.countId);
+            if (badge) badge.textContent = String(conteos[cfg.key]);
+            var emptyEl = document.querySelector('[data-empty-col="' + cfg.key + '"]');
+            if (emptyEl) emptyEl.classList.toggle('d-none', conteos[cfg.key] > 0);
+        });
+
+        var countNoAplica = document.getElementById('countColNoAplica');
+        var bloqueNoAplica = document.getElementById('bloqueKanbanNoAplica');
+        if (countNoAplica) countNoAplica.textContent = String(conteos.NO_APLICA);
+        if (bloqueNoAplica) bloqueNoAplica.classList.toggle('d-none', conteos.NO_APLICA === 0);
+
+        // Actualizar los 4 KPIs superiores del Kanban
+        var kpiTotal = document.getElementById('kpiKanbanTotal');
+        var kpiReal = document.getElementById('kpiKanbanRealizadas');
+        var kpiTasa = document.getElementById('kpiKanbanTasa');
+        var kpiProc = document.getElementById('kpiKanbanProceso');
+        var kpiAlerta = document.getElementById('kpiKanbanPendientesAlerta');
+        var kpiAlertaDet = document.getElementById('kpiKanbanAlertaDetalle');
+
+        if (kpiTotal) kpiTotal.textContent = String(visiblesKanban);
+        if (kpiReal) kpiReal.textContent = String(conteos.REALIZADO);
+        if (kpiTasa) {
+            var tasa = visiblesKanban > 0 ? ((conteos.REALIZADO / visiblesKanban) * 100).toFixed(1) : '0.0';
+            kpiTasa.textContent = tasa + '%';
+        }
+        if (kpiProc) kpiProc.textContent = String(conteos.EN_PROCESO);
+        if (kpiAlerta) kpiAlerta.textContent = String(conteos.PENDIENTE + conteos.VENCIDO);
+        if (kpiAlertaDet) {
+            kpiAlertaDet.textContent = conteos.PENDIENTE + ' pendiente(s) · ' + conteos.VENCIDO + ' vencido(s)';
         }
 
-        if (filaVacia) {
-            filaVacia.style.display = (visibles === 0 && filas.length > 0) ? "" : "none";
+        // Contador general compartido
+        var contador = document.getElementById("contadorResultados");
+        if (contador) {
+            var totalVis = vistaActualTubo === 'kanban' ? visiblesKanban : visiblesLista;
+            contador.textContent = "Mostrando " + totalVis + " registro(s)";
         }
     }
 
-    document.addEventListener('DOMContentLoaded', function() {
+    function limpiarFiltrosTubo() {
+        if (filtrosServidorActivos) {
+            window.location.href = vistaActualTubo === 'kanban'
+                ? (urlBaseTubo + '?vista=kanban')
+                : urlBaseTubo;
+            return;
+        }
+        var input = document.getElementById("buscadorTubo");
+        var selResp = document.getElementById("filtroResponsableTubo");
+        var selEst = document.getElementById("filtroEstadoTubo");
+        if (input) input.value = "";
+        if (selEst) selEst.value = "";
+        if (selResp) {
+            selResp.value = "";
+            var clearBtn = selResp.parentNode ? selResp.parentNode.querySelector('.sgr-ls-clear') : null;
+            if (clearBtn) {
+                clearBtn.click();
+            } else {
+                selResp.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+        filtrarEnVivo();
+    }
+
+    function sincronizarFiltrosEnModal() {
+        var qEl = document.getElementById('buscadorTubo');
+        var rEl = document.getElementById('filtroResponsableTubo');
+        var eEl = document.getElementById('filtroEstadoTubo');
+        document.getElementById('modalKanbanFiltroQ').value = qEl ? qEl.value.trim() : '';
+        document.getElementById('modalKanbanFiltroResp').value = rEl ? rEl.value.trim() : '';
+        document.getElementById('modalKanbanFiltroEst').value = eEl ? eEl.value.trim() : '';
+    }
+
+    function abrirModalKanbanEstado(actionUrl, codigo, nuevoEstado, tituloAccion) {
+        sincronizarFiltrosEnModal();
+        var form = document.getElementById('formAccionKanban');
+        form.action = actionUrl;
+        document.getElementById('modalKanbanTitulo').innerHTML =
+            '<i class="bi bi-arrow-right-circle-fill me-2"></i>' + tituloAccion + ' · ' + codigo;
+        document.getElementById('modalKanbanResumen').innerHTML =
+            'El compromiso <strong>' + codigo + '</strong> cambiará de columna y el movimiento quedará registrado en el <strong>Historial del Tubo</strong>.';
+        document.getElementById('modalKanbanNuevoEstado').value = nuevoEstado;
+
+        var grupoResp = document.getElementById('grupoModalResponsable');
+        var selResp = document.getElementById('modalKanbanSelectResp');
+        grupoResp.classList.add('d-none');
+        selResp.disabled = true;
+
+        var chips = document.getElementById('chipsObservacionRapida');
+        if (chips) chips.classList.remove('d-none');
+
+        var obs = document.getElementById('modalKanbanObs');
+        obs.value = '';
+        var modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalAccionKanban'));
+        modal.show();
+        setTimeout(function () { obs.focus(); }, 220);
+    }
+
+    function abrirModalKanbanReasignar(actionUrl, codigo, respActualId, respActualNombre) {
+        sincronizarFiltrosEnModal();
+        var form = document.getElementById('formAccionKanban');
+        form.action = actionUrl;
+        document.getElementById('modalKanbanTitulo').innerHTML =
+            '<i class="bi bi-arrow-left-right me-2"></i>Reasignar Responsable · ' + codigo;
+        document.getElementById('modalKanbanResumen').innerHTML =
+            'Responsable actual de <strong>' + codigo + '</strong>: <strong>' + respActualNombre + '</strong>. Seleccione el nuevo encargado y registre el motivo.';
+        document.getElementById('modalKanbanNuevoEstado').value = '';
+
+        var grupoResp = document.getElementById('grupoModalResponsable');
+        var selResp = document.getElementById('modalKanbanSelectResp');
+        grupoResp.classList.remove('d-none');
+        selResp.disabled = false;
+        if (respActualId) selResp.value = String(respActualId);
+
+        var chips = document.getElementById('chipsObservacionRapida');
+        if (chips) chips.classList.add('d-none');
+
+        var obs = document.getElementById('modalKanbanObs');
+        obs.value = '';
+        var modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalAccionKanban'));
+        modal.show();
+    }
+
+    function usarTextoRapidoKanban(texto) {
+        var obs = document.getElementById('modalKanbanObs');
+        if (obs) {
+            obs.value = texto;
+            obs.focus();
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
         if (window.SGRLiveSelect) {
             window.SGRLiveSelect.init(document.getElementById('id_meta_asignada'), { placeholder: 'Buscar meta asignada...' });
             window.SGRLiveSelect.init(document.getElementById('id_territorio'), { placeholder: 'Buscar territorio...' });
             window.SGRLiveSelect.init(document.getElementById('id_responsable_tubo'), { placeholder: 'Buscar responsable...' });
         }
-    });
-
-    function limpiarBuscadorTubo() {
-        var input = document.getElementById("buscadorTubo");
-        input.value = "";
-        if (busquedaServidorActiva) {
-            recargarSinBusquedaServidor();
-            return;
-        }
         filtrarEnVivo();
-    }
+    });
 </script>
 {% endblock %}

@@ -134,6 +134,9 @@
     // =========================================================================
     function prepararCollapseParaPaso(paso) {
         if (!paso) return;
+        if (paso.tuboVista && typeof window.cambiarVistaTubo === 'function') {
+            window.cambiarVistaTubo(paso.tuboVista, { skipUrl: true });
+        }
         if (paso.openCollapse) {
             const col = document.querySelector(paso.openCollapse);
             if (col && !col.classList.contains('show')) {
@@ -153,6 +156,10 @@
         if (!paso.element) return true;
         const el = document.querySelector(paso.element);
         if (!el) return false;
+        // Si el paso cambia automáticamente de vista en el Tubo (Lista <-> Kanban), es válido
+        if (paso.tuboVista && typeof window.cambiarVistaTubo === 'function') {
+            return true;
+        }
         // Si vive dentro de un collapse que este paso abrirá, es válido
         if (paso.openCollapse) {
             const col = document.querySelector(paso.openCollapse);
@@ -862,3 +869,4 @@
         init();
     }
 })(window, document);
+

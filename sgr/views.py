@@ -1611,14 +1611,43 @@ def seguimiento_avanzar_view(request, pk):
 
 
 # ==============================================================================
-# MÓDULO 2: FLUJO DE COMPROMISOS (TUBO DE GESTIÓN CON REASIGNACIÓN Y RBAC)
+# MÓDULO 2: FLUJO DE COMPROMISOS (TUBO DE GESTIÓN CON REASIGNACIÓN, KANBAN Y RBAC)
 # ==============================================================================
+def _redirect_tubo_preservando_vista(request, vista_default=''):
+    from urllib.parse import urlencode
+    params = {}
+    vista = (request.POST.get('vista') or request.GET.get('vista') or vista_default or '').strip().lower()
+    if vista == 'kanban':
+        params['vista'] = 'kanban'
+    q_val = (request.POST.get('filtro_q') or '').strip()
+    resp_val = (request.POST.get('filtro_responsable') or '').strip()
+    est_val = (request.POST.get('filtro_estado') or '').strip()
+    if q_val:
+        params['q'] = q_val
+    if resp_val:
+        params['responsable'] = resp_val
+    if est_val:
+        params['estado'] = est_val
+    url = reverse_lazy('tubo_compromisos')
+    if params:
+        return redirect(f"{url}?{urlencode(params)}")
+    return redirect('tubo_compromisos')
+
+
 @roles_requeridos('ADMIN', 'DELEGADO', 'FUNCIONARIO', 'VERIFICADOR')
 def tubo_compromisos_view(request):
     func_actual = getattr(request.user, 'funcionario', None) or Funcionario.objects.first()
     es_admin = request.user.is_superuser or (func_actual and func_actual.es_admin)
     es_delegado = bool(func_actual and func_actual.es_delegado)
     es_solo_verificador = bool(func_actual and func_actual.es_verificador and not (es_admin or es_delegado or func_actual.es_funcionario_rol))
+
+    # Actualizar automáticamente compromisos vencidos para mantener KPIs y columnas Kanban al día
+    hoy = timezone.localdate()
+    Actividad.objects.filter(
+        ingresa_al_tubo=True,
+        estado_tubo__in=['PENDIENTE', 'EN_PROCESO'],
+        fecha_compromiso__lt=hoy
+    ).update(estado_tubo='VENCIDO')
 
     metas_propias_qs = (
         AsignacionMeta.objects.filter(funcionario=func_actual, activa=True).select_related('meta', 'trimestre')
@@ -1641,14 +1670,14 @@ def tubo_compromisos_view(request):
     if request.method == 'POST':
         if es_solo_verificador:
             messages.error(request, "El rol Verificador tiene acceso de solo lectura en el Tubo de Compromisos.")
-            return redirect('tubo_compromisos')
+            return _redirect_tubo_preservando_vista(request)
 
         form = _acotar_responsable_tubo(CompromisoTuboForm(request.POST))
         if form.is_valid():
             comp = form.save(commit=False)
             if not func_actual or comp.meta_asignada.funcionario_id != func_actual.id:
                 messages.error(request, "Solo puede ingresar compromisos vinculados a metas asignadas a usted.")
-                return redirect('tubo_compromisos')
+                return _redirect_tubo_preservando_vista(request)
             comp.funcionario_autor = func_actual
             comp.ingresa_al_tubo = True
             comp.estado_tubo = 'PENDIENTE'
@@ -1656,7 +1685,7 @@ def tubo_compromisos_view(request):
                 comp.responsable_tubo = func_actual
             elif es_delegado and not es_admin and comp.responsable_tubo_id and comp.responsable_tubo.delegacion_id != func_actual.delegacion_id:
                 messages.error(request, "Solo puede asignar responsables de su misma delegación.")
-                return redirect('tubo_compromisos')
+                return _redirect_tubo_preservando_vista(request)
             elif not comp.responsable_tubo_id:
                 comp.responsable_tubo = func_actual
             comp.save()
@@ -1667,7 +1696,7 @@ def tubo_compromisos_view(request):
                 usuario=func_actual, nivel='INFO'
             )
             messages.success(request, f"Compromiso {comp.codigo} ingresado al Tubo exitosamente.")
-            return redirect('tubo_compromisos')
+            return _redirect_tubo_preservando_vista(request)
         else:
             messages.error(request, "Error al registrar el compromiso. Verifique que seleccione una meta asignada a usted y complete los campos.")
     else:
@@ -1675,13 +1704,18 @@ def tubo_compromisos_view(request):
 
     q = (request.GET.get('q') or request.GET.get('buscar') or '').strip()
     estado_filtro = request.GET.get('estado', '').strip()
+    responsable_filtro = request.GET.get('responsable', '').strip()
+    vista_actual = (request.GET.get('vista') or request.POST.get('vista') or 'lista').strip().lower()
+    if vista_actual not in ('lista', 'kanban'):
+        vista_actual = 'lista'
 
-    compromisos = Actividad.objects.filter(ingresa_al_tubo=True).select_related(
-        'territorio', 'responsable_tubo', 'meta_asignada__meta', 'vecino_solicitante', 'junta_solicitante'
+    compromisos_qs = Actividad.objects.filter(ingresa_al_tubo=True).select_related(
+        'territorio', 'territorio__delegacion', 'responsable_tubo', 'meta_asignada__meta',
+        'vecino_solicitante', 'junta_solicitante'
     ).order_by('-id')
 
     if not es_admin and not es_solo_verificador and func_actual:
-        compromisos = compromisos.filter(
+        compromisos_qs = compromisos_qs.filter(
             Q(territorio__delegacion=func_actual.delegacion) |
             Q(responsable_tubo__delegacion=func_actual.delegacion) |
             Q(funcionario_autor__delegacion=func_actual.delegacion)
@@ -1689,8 +1723,16 @@ def tubo_compromisos_view(request):
 
     if q:
         q_limpio = q.replace('.', '').replace('-', '')
-        compromisos = compromisos.filter(
+        tokens = [t for t in q.split() if t]
+        filtro_nombre_completo = Q()
+        for tok in tokens:
+            filtro_nombre_completo &= (
+                Q(responsable_tubo__nombres__icontains=tok) |
+                Q(responsable_tubo__apellidos__icontains=tok)
+            )
+        compromisos_qs = compromisos_qs.filter(
             Q(codigo__icontains=q) |
+            Q(tipo_actividad__icontains=q) |
             Q(solicitante_nombre__icontains=q) |
             Q(solicitante_rut__icontains=q) |
             Q(solicitante_rut__icontains=q_limpio) |
@@ -1702,13 +1744,41 @@ def tubo_compromisos_view(request):
             Q(territorio__nombre__icontains=q) |
             Q(area_apoyo__icontains=q) |
             Q(responsable_tubo__nombres__icontains=q) |
-            Q(responsable_tubo__apellidos__icontains=q)
+            Q(responsable_tubo__apellidos__icontains=q) |
+            filtro_nombre_completo
         )
 
-    if estado_filtro:
-        compromisos = compromisos.filter(estado_tubo=estado_filtro)
+    if responsable_filtro.isdigit():
+        compromisos_qs = compromisos_qs.filter(responsable_tubo_id=int(responsable_filtro))
+    else:
+        responsable_filtro = ''
 
-    funcionarios_tubo = Funcionario.objects.filter(estado='ACTIVO', user__is_superuser=False).order_by('nombres')
+    if estado_filtro:
+        compromisos_qs = compromisos_qs.filter(estado_tubo=estado_filtro)
+
+    compromisos_list = list(compromisos_qs)
+
+    # Agrupación para Vista Tablero Kanban y KPIs en vivo
+    kanban_pendientes = [c for c in compromisos_list if c.estado_tubo == 'PENDIENTE']
+    kanban_en_proceso = [c for c in compromisos_list if c.estado_tubo == 'EN_PROCESO']
+    kanban_realizados = [c for c in compromisos_list if c.estado_tubo in ('REALIZADO', 'CERRADO')]
+    kanban_vencidos = [c for c in compromisos_list if c.estado_tubo == 'VENCIDO']
+    kanban_no_aplica = [c for c in compromisos_list if c.estado_tubo == 'NO_APLICA']
+
+    total_tubo = len(compromisos_list)
+    total_realizados = len(kanban_realizados)
+    kanban_kpi = {
+        'total': total_tubo,
+        'realizados': total_realizados,
+        'tasa_resolucion': round((total_realizados / total_tubo) * 100.0, 1) if total_tubo else 0.0,
+        'en_proceso': len(kanban_en_proceso),
+        'pendientes_alerta': len(kanban_pendientes) + len(kanban_vencidos),
+        'solo_pendientes': len(kanban_pendientes),
+        'solo_vencidos': len(kanban_vencidos),
+        'no_aplica': len(kanban_no_aplica),
+    }
+
+    funcionarios_tubo = Funcionario.objects.filter(estado='ACTIVO', user__is_superuser=False).order_by('nombres', 'apellidos')
     if not es_admin and func_actual:
         funcionarios_tubo = funcionarios_tubo.filter(delegacion=func_actual.delegacion)
 
@@ -1720,12 +1790,20 @@ def tubo_compromisos_view(request):
 
     return render(request, 'tubo_compromisos.html', {
         'form': form,
-        'compromisos': compromisos,
+        'compromisos': compromisos_list,
+        'kanban_pendientes': kanban_pendientes,
+        'kanban_en_proceso': kanban_en_proceso,
+        'kanban_realizados': kanban_realizados,
+        'kanban_vencidos': kanban_vencidos,
+        'kanban_no_aplica': kanban_no_aplica,
+        'kanban_kpi': kanban_kpi,
+        'vista_actual': vista_actual,
         'estados_tubo': Actividad.ESTADOS_TUBO,
         'estados_tubo_operativos': estados_tubo_operativos,
         'funcionarios_tubo': funcionarios_tubo,
         'q': q,
         'estado_filtro': estado_filtro,
+        'responsable_filtro': responsable_filtro,
         'func_actual_id': func_actual.id if func_actual else None,
         'puede_reasignar_tubo': bool(es_admin or es_delegado),
         'es_solo_verificador': es_solo_verificador,
@@ -1744,14 +1822,14 @@ def cambiar_estado_compromiso(request, pk):
 
         if comp.esta_cerrada_o_finalizada:
             messages.error(request, f"El compromiso {comp.codigo} ya fue cerrado definitivamente ({comp.get_estado_verificacion_display()}).")
-            return redirect('tubo_compromisos')
+            return _redirect_tubo_preservando_vista(request)
 
         # Delegado solo opera dentro de su propia delegación
         if es_delegado and func_actual:
             delg_id = func_actual.delegacion_id
             if comp.territorio.delegacion_id != delg_id and comp.responsable_tubo.delegacion_id != delg_id:
-                messages.error(request, f"No tiene permisos sobre compromisos de otra delegación.")
-                return redirect('tubo_compromisos')
+                messages.error(request, "No tiene permisos sobre compromisos de otra delegación.")
+                return _redirect_tubo_preservando_vista(request)
 
         nuevo_estado_req = (request.POST.get('nuevo_estado') or '').strip()
         nuevo_resp_id = (request.POST.get('nuevo_responsable') or '').strip()
@@ -1773,13 +1851,13 @@ def cambiar_estado_compromiso(request, pk):
                     request,
                     f"No puede modificar el compromiso {comp.codigo} porque está asignado a {resp_ant.nombre_completo}."
                 )
-                return redirect('tubo_compromisos')
+                return _redirect_tubo_preservando_vista(request)
 
             # Admin o Delegado sobre compromiso ajeno: SOLO reasignación de responsable
             nuevo_resp = Funcionario.objects.filter(id=nuevo_resp_id, estado='ACTIVO').first() if nuevo_resp_id else None
             if es_delegado and nuevo_resp and nuevo_resp.delegacion_id != func_actual.delegacion_id:
                 messages.error(request, "Solo puede reasignar compromisos a funcionarios de su misma delegación.")
-                return redirect('tubo_compromisos')
+                return _redirect_tubo_preservando_vista(request)
 
             if not nuevo_resp or nuevo_resp.id == resp_ant.id:
                 messages.error(
@@ -1787,7 +1865,7 @@ def cambiar_estado_compromiso(request, pk):
                     f"El compromiso {comp.codigo} está asignado a {resp_ant.nombre_completo}. "
                     f"No puede cambiar su estado; seleccione otro funcionario si desea reasignarlo."
                 )
-                return redirect('tubo_compromisos')
+                return _redirect_tubo_preservando_vista(request)
 
             comp.responsable_tubo = nuevo_resp
             comp.avances_observaciones = f"[Reasignado] {observacion}"
@@ -1811,7 +1889,7 @@ def cambiar_estado_compromiso(request, pk):
                 request,
                 f"Compromiso {comp.codigo} reasignado a {comp.responsable_tubo.nombre_completo} (el estado permanece en '{comp.get_estado_tubo_display()}')."
             )
-            return redirect('tubo_compromisos')
+            return _redirect_tubo_preservando_vista(request)
 
         # Si el compromiso está VENCIDO: nadie puede sacarlo manualmente de VENCIDO (solo Admin/Delegado pueden reasignarlo)
         if comp.esta_vencida:
@@ -1819,7 +1897,7 @@ def cambiar_estado_compromiso(request, pk):
                 nuevo_resp = Funcionario.objects.filter(id=nuevo_resp_id, estado='ACTIVO').first()
                 if es_delegado and nuevo_resp and nuevo_resp.delegacion_id != func_actual.delegacion_id:
                     messages.error(request, "Solo puede reasignar compromisos a funcionarios de su misma delegación.")
-                    return redirect('tubo_compromisos')
+                    return _redirect_tubo_preservando_vista(request)
                 if nuevo_resp and nuevo_resp.id != resp_ant.id:
                     comp.responsable_tubo = nuevo_resp
                     comp.estado_tubo = 'VENCIDO'
@@ -1840,7 +1918,7 @@ def cambiar_estado_compromiso(request, pk):
                         usuario=func_actual, nivel='ADVERTENCIA'
                     )
                     messages.success(request, f"Compromiso vencido {comp.codigo} reasignado a {comp.responsable_tubo.nombre_completo} (permanece en estado Vencido).")
-                    return redirect('tubo_compromisos')
+                    return _redirect_tubo_preservando_vista(request)
             registrar_evento_auditoria(
                 request, 'Seguridad / Tubo', 'Intento Bloqueado de Alterar Compromiso Vencido',
                 f"Se bloqueó intento de cambiar el estado del compromiso vencido {comp.codigo} desde el Tubo.",
@@ -1850,7 +1928,7 @@ def cambiar_estado_compromiso(request, pk):
                 request,
                 f"El compromiso {comp.codigo} está VENCIDO y no puede cambiar de estado manualmente. Debe ser dictaminado en la Bandeja de Verificación."
             )
-            return redirect('tubo_compromisos')
+            return _redirect_tubo_preservando_vista(request)
 
         # Si ya está REALIZADO (evidencia Etapa 4 cargada): solo espera dictamen en Verificación (Admin/Delegado pueden reasignar)
         if comp.estado_tubo == 'REALIZADO':
@@ -1875,9 +1953,9 @@ def cambiar_estado_compromiso(request, pk):
                         usuario=func_actual, nivel='INFO'
                     )
                     messages.success(request, f"Compromiso {comp.codigo} reasignado a {comp.responsable_tubo.nombre_completo}.")
-                    return redirect('tubo_compromisos')
+                    return _redirect_tubo_preservando_vista(request)
             messages.info(request, f"El compromiso {comp.codigo} ya fue marcado como Realizado y está en espera de revisión en Verificación.")
-            return redirect('tubo_compromisos')
+            return _redirect_tubo_preservando_vista(request)
 
         # El usuario SÍ es el responsable asignado: solo puede operar entre Pendiente, En Proceso y No Aplica
         # (Cerrado es exclusivo del Verificador; Vencido es automático por fecha; Realizado se asigna al cargar Etapa 4)
@@ -1887,7 +1965,7 @@ def cambiar_estado_compromiso(request, pk):
                 request,
                 "Solo puede cambiar a Pendiente, En Proceso o No Aplica desde el Tubo (el cierre definitivo es exclusivo del Verificador)."
             )
-            return redirect('tubo_compromisos')
+            return _redirect_tubo_preservando_vista(request)
         nuevo_estado = nuevo_estado_req or comp.estado_tubo
         if nuevo_resp_id and (es_admin or es_delegado):
             nuevo_resp = Funcionario.objects.filter(id=nuevo_resp_id, estado='ACTIVO').first()
@@ -1923,7 +2001,7 @@ def cambiar_estado_compromiso(request, pk):
             )
 
         messages.success(request, f"Compromiso {comp.codigo} actualizado (Estado: {comp.get_estado_tubo_display()} | Responsable: {comp.responsable_tubo.nombre_completo}).")
-    return redirect('tubo_compromisos')
+    return _redirect_tubo_preservando_vista(request)
 
 
 # ==============================================================================
@@ -4286,4 +4364,5 @@ def terminos_condiciones_view(request):
     """Pantalla institucional de consulta permanente de los Términos y Condiciones de Uso y Confidencialidad del SGR."""
     func = getattr(request.user, 'funcionario', None) if request.user.is_authenticated else None
     return render(request, 'terminos_condiciones.html', {'funcionario': func})
+
 
