@@ -81,6 +81,36 @@ def _nombre_responsable_actividad(act):
     return act.funcionario_autor.nombre_completo
 
 
+def _sincronizar_vencidos_tubo():
+    """
+    Sincroniza bidireccionalmente estado_tubo='VENCIDO' contra fecha_compromiso (hora local Chile):
+    - Marca VENCIDO si la fecha de compromiso ya pasó.
+    - Reactiva a EN_PROCESO (etapa >= 3) o PENDIENTE (etapa < 3) si la fecha fue actualizada a hoy o futuro.
+    """
+    hoy = timezone.localdate()
+    estados_cerrados = ['APROBADA_PONDERA', 'APROBADA_NO_PONDERA', 'RECHAZADA', 'ANULADA']
+
+    Actividad.objects.filter(
+        ingresa_al_tubo=True,
+        estado_tubo__in=['PENDIENTE', 'EN_PROCESO'],
+        fecha_compromiso__lt=hoy,
+    ).exclude(estado_verificacion__in=estados_cerrados).update(estado_tubo='VENCIDO')
+
+    Actividad.objects.filter(
+        ingresa_al_tubo=True,
+        estado_tubo='VENCIDO',
+        fecha_compromiso__gte=hoy,
+        etapa_seguimiento__gte=3,
+    ).exclude(estado_verificacion__in=estados_cerrados).update(estado_tubo='EN_PROCESO')
+
+    Actividad.objects.filter(
+        ingresa_al_tubo=True,
+        estado_tubo='VENCIDO',
+        fecha_compromiso__gte=hoy,
+        etapa_seguimiento__lt=3,
+    ).exclude(estado_verificacion__in=estados_cerrados).update(estado_tubo='PENDIENTE')
+
+
 # ==============================================================================
 # CONTROL DE PERMISOS POR ROL (RBAC)
 # ==============================================================================
@@ -435,13 +465,7 @@ def dashboard_inicio(request):
     filtro_funcionario = request.GET.get('funcionario', '').strip()
     filtro_q = request.GET.get('q', '').strip()
 
-    # Actualizar automáticamente compromisos vencidos
-    hoy = timezone.localdate()
-    Actividad.objects.filter(
-        ingresa_al_tubo=True,
-        estado_tubo__in=['PENDIENTE', 'EN_PROCESO'],
-        fecha_compromiso__lt=hoy
-    ).update(estado_tubo='VENCIDO')
+    _sincronizar_vencidos_tubo()
 
     actividades_qs = Actividad.objects.select_related(
         'funcionario_autor', 'responsable_tubo', 'territorio', 'meta_asignada__meta', 'junta_solicitante'
@@ -755,12 +779,7 @@ def _obtener_base_dashboard(request):
     filtro_delegacion = request.GET.get('delegacion', '').strip()
     filtro_funcionario = request.GET.get('funcionario', '').strip()
 
-    hoy = timezone.localdate()
-    Actividad.objects.filter(
-        ingresa_al_tubo=True,
-        estado_tubo__in=['PENDIENTE', 'EN_PROCESO'],
-        fecha_compromiso__lt=hoy
-    ).update(estado_tubo='VENCIDO')
+    _sincronizar_vencidos_tubo()
 
     actividades_qs = Actividad.objects.select_related(
         'funcionario_autor', 'funcionario_autor__delegacion', 'funcionario_autor__cargo',
@@ -1238,6 +1257,7 @@ def asignacion_meta_toggle_view(request, pk):
 # ==============================================================================
 @roles_requeridos('ADMIN', 'DELEGADO', 'FUNCIONARIO', 'VERIFICADOR')
 def seguimiento_list_view(request):
+    _sincronizar_vencidos_tubo()
     func_actual = getattr(request.user, 'funcionario', None)
     es_admin = request.user.is_superuser or (func_actual and func_actual.es_admin)
     es_delegado = bool(func_actual and func_actual.es_delegado and not es_admin)
@@ -1315,6 +1335,7 @@ def seguimiento_list_view(request):
 
 @roles_requeridos('ADMIN', 'DELEGADO', 'FUNCIONARIO', 'VERIFICADOR')
 def seguimiento_detalle_view(request, pk):
+    _sincronizar_vencidos_tubo()
     act = get_object_or_404(
         Actividad.objects.select_related(
             'funcionario_autor', 'funcionario_autor__delegacion',
@@ -1398,19 +1419,45 @@ def seguimiento_detalle_view(request, pk):
     meta_tengo_pct = meta_asig.porcentaje_cumplimiento_real if meta_asig else 0.0
     meta_falta_pct = meta_asig.porcentaje_faltante if meta_asig else 100.0
 
+    evs_problema = act.evidencias.filter(etapa='PROBLEMA').select_related('revisado_por').order_by('-fecha_carga')
+    evs_generales = act.evidencias.filter(etapa='GENERAL').select_related('revisado_por').order_by('-fecha_carga')
+    evs_terminadas = act.evidencias.filter(etapa='TERMINADO').select_related('revisado_por').order_by('-fecha_carga')
+    evidencias_pendientes_count = act.evidencias.filter(estado_revision__in=['PENDIENTE', 'OBSERVADA']).count()
+    tiene_evidencia_etapa_4 = evs_terminadas.exists()
+    es_verificador_exclusivo = bool(func_actual and func_actual.es_verificador)
+    es_supervisor_delegado = bool(func_actual and (func_actual.es_delegado or func_actual.es_admin))
+    puede_revisar_evidencias_aqui = bool(
+        es_verificador_exclusivo
+        and not act.esta_cerrada_o_finalizada
+        and not es_dueno_actividad
+        and (not func_actual or act.funcionario_autor_id != func_actual.id)
+    )
+    # Pestaña por defecto para el funcionario (Pasos 2, 3 y 4 editables; Paso 1 siempre listo)
+    if act.etapa_seguimiento <= 1:
+        etapa_tab_activa = 2
+    elif act.etapa_seguimiento == 2:
+        etapa_tab_activa = 3
+    else:
+        etapa_tab_activa = 4
+
     return render(request, 'seguimiento_detalle.html', {
         'actividad': act,
         'pasos': pasos,
-        'evidencias_problema': act.evidencias.filter(etapa='PROBLEMA').order_by('-fecha_carga'),
-        'evidencias_terminadas': act.evidencias.filter(etapa='TERMINADO').order_by('-fecha_carga'),
-        'evidencias_generales': act.evidencias.filter(etapa='GENERAL').order_by('-fecha_carga'),
-        'puede_operar_etapas': puede_operar_etapas,
-        'puede_avanzar_operativo': puede_operar_etapas,
-        'puede_finalizar': False,
-        'puede_cerrar_etapa_5': False,
-        'es_verificador_exclusivo': bool(func_actual and func_actual.es_verificador),
+        'evidencias_problema': evs_problema,
+        'evidencias_terminadas': evs_terminadas,
+        'evidencias_generales': evs_generales,
+        'evidencias_pendientes_count': evidencias_pendientes_count,
+        'tiene_evidencia_etapa_4': tiene_evidencia_etapa_4,
+        'puede_operar_etapas': bool(puede_operar_etapas and act.etapa_seguimiento < 5),
+        'puede_avanzar_operativo': bool(puede_operar_etapas and act.etapa_seguimiento < 5),
+        'puede_revisar_evidencias_aqui': puede_revisar_evidencias_aqui,
+        'puede_finalizar': bool(puede_revisar_evidencias_aqui and act.puede_dictaminar_final),
+        'puede_cerrar_etapa_5': bool(puede_revisar_evidencias_aqui and act.puede_dictaminar_final),
+        'es_verificador_exclusivo': es_verificador_exclusivo,
+        'es_supervisor_delegado': es_supervisor_delegado,
         'es_dueno_actividad': es_dueno_actividad,
         'responsable_actual_nombre': responsable_actual_nombre,
+        'etapa_tab_activa': etapa_tab_activa,
         'meta_tengo_pct': meta_tengo_pct,
         'meta_falta_pct': meta_falta_pct,
         'hoy_iso': timezone.localdate().isoformat(),
@@ -1462,6 +1509,9 @@ def seguimiento_avanzar_view(request, pk):
     if etapa_objetivo in (2, 3, 4):
         if act.esta_cerrada_o_finalizada or act.bloqueada_edicion:
             messages.error(request, f"La solicitud {act.codigo} ya fue cerrada ({act.get_estado_verificacion_display()}) y no permite cambios operativos.")
+            return redirect('seguimiento_detalle', pk=pk)
+        if act.etapa_seguimiento >= 5:
+            messages.info(request, f"La solicitud {act.codigo} ya está en Etapa 5 esperando el cierre final del Verificador.")
             return redirect('seguimiento_detalle', pk=pk)
 
         if not _es_responsable_actividad(act, func_actual):
@@ -1641,13 +1691,7 @@ def tubo_compromisos_view(request):
     es_delegado = bool(func_actual and func_actual.es_delegado)
     es_solo_verificador = bool(func_actual and func_actual.es_verificador and not (es_admin or es_delegado or func_actual.es_funcionario_rol))
 
-    # Actualizar automáticamente compromisos vencidos para mantener KPIs y columnas Kanban al día
-    hoy = timezone.localdate()
-    Actividad.objects.filter(
-        ingresa_al_tubo=True,
-        estado_tubo__in=['PENDIENTE', 'EN_PROCESO'],
-        fecha_compromiso__lt=hoy
-    ).update(estado_tubo='VENCIDO')
+    _sincronizar_vencidos_tubo()
 
     metas_propias_qs = (
         AsignacionMeta.objects.filter(funcionario=func_actual, activa=True).select_related('meta', 'trimestre')
@@ -2434,6 +2478,7 @@ class FuncionarioCreateView(RolesRequeridosMixin, SuccessMessageMixin, CreateVie
 # ==============================================================================
 @roles_requeridos('ADMIN', 'DELEGADO', 'FUNCIONARIO')
 def actividades_list_view(request):
+    _sincronizar_vencidos_tubo()
     func_actual = getattr(request.user, 'funcionario', None) or Funcionario.objects.first()
     es_admin = request.user.is_superuser or (func_actual and func_actual.es_admin)
     es_delegado = bool(func_actual and func_actual.es_delegado)
@@ -2769,12 +2814,12 @@ def adjuntar_evidencia_view(request, pk):
                 etapa_seg_nueva = int(etapa_seg_raw)
             except ValueError:
                 etapa_seg_nueva = -1
-            # Regla estricta en servidor: solo Etapas 1 a 4 (Etapa 5 es exclusiva de Verificación)
-            if etapa_seg_nueva not in (1, 2, 3, 4):
+            # Regla estricta en servidor: Etapa 1 ya queda lista al crear; solo Etapas 2, 3 y 4 son editables
+            if etapa_seg_nueva not in (2, 3, 4):
                 messages.error(
                     request,
-                    "Etapa de seguimiento inválida. Solo puede seleccionar entre Etapa 1 y Etapa 4 "
-                    "(la Etapa 5 corresponde exclusivamente a la aprobación del Verificador)."
+                    "Etapa de seguimiento inválida. La Etapa 1 (Entrada) ya queda completada al ingresar la actividad; "
+                    "solo puede modificar las Etapas 2, 3 o 4 (la Etapa 5 es exclusiva del Verificador)."
                 )
                 return redirect('actividades_list')
 
@@ -2810,7 +2855,7 @@ def adjuntar_evidencia_view(request, pk):
             return redirect('actividades_list')
 
         # Aplicar etapa de seguimiento seleccionada (1 a 4)
-        if etapa_seg_nueva in (1, 2, 3, 4):
+        if etapa_seg_nueva in (2, 3, 4):
             act.etapa_seguimiento = etapa_seg_nueva
             if etapa_seg_nueva == 2:
                 if not act.fecha_etapa_2:
@@ -2903,6 +2948,7 @@ def adjuntar_evidencia_view(request, pk):
 
 @roles_requeridos('ADMIN', 'VERIFICADOR')
 def bandeja_verificacion_view(request):
+    _sincronizar_vencidos_tubo()
     func_actual = getattr(request.user, 'funcionario', None)
     es_verificador_exclusivo = bool(func_actual and func_actual.es_verificador)
 
@@ -2958,8 +3004,11 @@ def bandeja_verificacion_view(request):
     })
 
 
-def _redirect_bandeja_con_filtros(request):
+def _redirect_bandeja_con_filtros(request, actividad_id=None):
     from urllib.parse import urlencode
+    origen = (request.POST.get('next') or '').strip()
+    if origen == 'seguimiento_detalle' and actividad_id:
+        return redirect('seguimiento_detalle', pk=actividad_id)
     params = {}
     est = (request.POST.get('filtro_estado') or '').strip()
     func_id = (request.POST.get('filtro_funcionario') or '').strip()
@@ -2993,7 +3042,7 @@ def dictaminar_evidencia_view(request, pk):
                 nivel='ALERTA',
             )
             messages.error(request, "Solo el perfil Verificador puede aprobar, observar o rechazar evidencias.")
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         if _es_responsable_actividad(act, func_verificador) or act.funcionario_autor_id == func_verificador.id:
             registrar_evento_auditoria(
@@ -3005,11 +3054,11 @@ def dictaminar_evidencia_view(request, pk):
                 nivel='ALERTA',
             )
             messages.error(request, "No puede revisar ni aprobar evidencias de una actividad propia.")
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         if act.esta_cerrada_o_finalizada:
             messages.warning(request, f"La actividad {act.codigo} ya está cerrada y no admite cambios en sus evidencias.")
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         if ev.estado_revision in ('APROBADA', 'RECHAZADA'):
             messages.warning(
@@ -3017,28 +3066,28 @@ def dictaminar_evidencia_view(request, pk):
                 f"La evidencia {ev.codigo} ya fue marcada como '{ev.get_estado_revision_display()}' "
                 f"y quedó cerrada; no puede volver a aprobarse ni rechazarse."
             )
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         accion_ev = (request.POST.get('accion_evidencia') or '').strip()
         observacion_rev = (request.POST.get('observacion_revision') or '').strip()
 
         if accion_ev not in ('APROBADA', 'OBSERVADA', 'RECHAZADA'):
             messages.error(request, "Acción de revisión de evidencia no válida.")
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         if ev.estado_revision == 'OBSERVADA' and accion_ev == 'OBSERVADA':
             messages.warning(
                 request,
                 f"La evidencia {ev.codigo} ya se encuentra observada; solo puede aprobarla o rechazarla."
             )
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         if accion_ev in ('OBSERVADA', 'RECHAZADA') and not observacion_rev:
             messages.error(
                 request,
                 f"Debe escribir una observación indicando el motivo al observar o rechazar la evidencia {ev.codigo}."
             )
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         ev.estado_revision = accion_ev
         ev.observacion_revision = observacion_rev
@@ -3046,34 +3095,48 @@ def dictaminar_evidencia_view(request, pk):
         ev.fecha_revision = timezone.now()
         ev.save(update_fields=['estado_revision', 'observacion_revision', 'revisado_por', 'fecha_revision'])
 
+        act.refresh_from_db()
         msg_extra = ""
-        if accion_ev == 'APROBADA':
-            # Solo al aprobar la evidencia de Etapa 4 (Terminada) se avanza a Etapa 5 (Pendiente de cierre)
-            if ev.etapa == 'TERMINADO' and act.etapa_seguimiento < 5:
+
+        if accion_ev in ('APROBADA', 'RECHAZADA'):
+            if accion_ev == 'RECHAZADA' and observacion_rev:
+                act.observacion_verificador = f"[{ev.codigo} rechazada] {observacion_rev}"
+
+            if act.todas_evidencias_previas_revisadas:
                 hoy = timezone.localdate()
                 act.etapa_seguimiento = 5
                 if not act.fecha_etapa_4:
                     act.fecha_etapa_4 = hoy
-                act.estado_verificacion = 'PENDIENTE'
-                act.save(update_fields=['etapa_seguimiento', 'fecha_etapa_4', 'estado_verificacion'])
+                if act.estado_verificacion == 'SOLICITUD_ANTECEDENTES':
+                    act.estado_verificacion = 'PENDIENTE'
+                act.save(update_fields=['etapa_seguimiento', 'fecha_etapa_4', 'estado_verificacion', 'observacion_verificador'])
                 msg_extra = (
-                    f" Al aprobar la evidencia de Etapa 4, {act.codigo} avanzó a Etapa 5 "
-                    f"(Pendiente de cierre) y quedó habilitada para el dictamen final."
+                    f" Todas las evidencias de las 4 etapas anteriores fueron aprobadas o rechazadas: "
+                    f"{act.codigo} avanzó a Etapa 5 y quedó habilitada para cierre definitivo."
                 )
             else:
-                msg_extra = f" La actividad {act.codigo} continúa abierta en Etapa {act.etapa_seguimiento}/5."
+                if accion_ev == 'RECHAZADA' and observacion_rev:
+                    act.save(update_fields=['observacion_verificador'])
+                pendientes_rest = act.evidencias.filter(estado_revision__in=['PENDIENTE', 'OBSERVADA']).count()
+                if act.etapa_seguimiento < 4 or not act.evidencias.filter(etapa='TERMINADO').exists():
+                    msg_extra = (
+                        f" {act.codigo} permanece en Etapa {act.etapa_seguimiento}/5; "
+                        f"se habilitará el cierre en Etapa 5 cuando el funcionario complete hasta la Etapa 4 y se revisen todas sus evidencias."
+                    )
+                elif pendientes_rest > 0:
+                    msg_extra = (
+                        f" Aún quedan {pendientes_rest} evidencia(s) pendiente(s) o observada(s) en etapas anteriores "
+                        f"antes de pasar a Etapa 5."
+                    )
         elif accion_ev == 'OBSERVADA':
             if act.estado_verificacion == 'PENDIENTE':
                 act.estado_verificacion = 'SOLICITUD_ANTECEDENTES'
+            if act.etapa_seguimiento == 5:
+                act.etapa_seguimiento = 4
             if observacion_rev:
                 act.observacion_verificador = f"[{ev.codigo}] {observacion_rev}"
-            act.save(update_fields=['estado_verificacion', 'observacion_verificador'])
-            msg_extra = f" Se solicitaron antecedentes sobre {ev.codigo} sin cerrar {act.codigo}."
-        elif accion_ev == 'RECHAZADA':
-            if observacion_rev:
-                act.observacion_verificador = f"[{ev.codigo} rechazada] {observacion_rev}"
-                act.save(update_fields=['observacion_verificador'])
-            msg_extra = f" Evidencia {ev.codigo} rechazada; el funcionario deberá adjuntar un respaldo corregido."
+            act.save(update_fields=['estado_verificacion', 'etapa_seguimiento', 'observacion_verificador'])
+            msg_extra = f" Se solicitaron antecedentes sobre {ev.codigo}; la actividad sigue abierta en Etapa {act.etapa_seguimiento}/5."
 
         registrar_evento_auditoria(
             request,
@@ -3090,13 +3153,14 @@ def dictaminar_evidencia_view(request, pk):
             request,
             f"Evidencia {ev.codigo} marcada como '{ev.get_estado_revision_display()}'.{msg_extra}"
         )
+        return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
     return _redirect_bandeja_con_filtros(request)
 
 
 @roles_requeridos('ADMIN', 'VERIFICADOR')
 def dictaminar_actividad_view(request, pk):
     if request.method == 'POST':
-        act = get_object_or_404(Actividad, pk=pk)
+        act = get_object_or_404(Actividad.objects.prefetch_related('evidencias'), pk=pk)
         func_verificador = getattr(request.user, 'funcionario', None)
 
         if not (func_verificador and func_verificador.es_verificador):
@@ -3109,7 +3173,7 @@ def dictaminar_actividad_view(request, pk):
                 nivel='ALERTA',
             )
             messages.error(request, "Solo el perfil Verificador puede emitir dictámenes o cerrar actividades.")
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         if _es_responsable_actividad(act, func_verificador) or act.funcionario_autor_id == func_verificador.id:
             registrar_evento_auditoria(
@@ -3121,39 +3185,39 @@ def dictaminar_actividad_view(request, pk):
                 nivel='ALERTA',
             )
             messages.error(request, "No puede dictaminar una actividad propia.")
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         if act.esta_cerrada_o_finalizada:
             messages.warning(request, f"La actividad {act.codigo} ya fue dictaminada y cerrada anteriormente ({act.get_estado_verificacion_display()}).")
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         if not act.puede_dictaminar_final:
             messages.error(
                 request,
-                f"La actividad {act.codigo} está en Etapa {act.etapa_seguimiento}/5 y no está vencida. "
-                f"Debe aprobar primero la evidencia de Etapa 4 para pasarla a Etapa 5 (o encontrarse vencida)."
+                f"No puede cerrar {act.codigo} mientras se encuentre en Etapa {act.etapa_seguimiento}/5 o con evidencias sin revisar. "
+                f"El cierre solo se habilita en Etapa 5 una vez que las 4 etapas anteriores hayan sido aprobadas o rechazadas."
             )
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         decision = request.POST.get('decision')
         estados_validos = {cod for cod, _ in Actividad.ESTADOS_VERIFICACION} - {'PENDIENTE'}
         if decision not in estados_validos:
             messages.error(request, "Opción de dictamen no válida.")
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         if decision in ('APROBADA_PONDERA', 'APROBADA_NO_PONDERA') and not act.puede_aprobar_ponderar:
             messages.error(
                 request,
-                f"No puede aprobar {act.codigo} sin haber aprobado primero su evidencia de Etapa 4 (Terminada). "
-                f"Para actividades vencidas sin evidencia final aprobada solo puede Rechazar, Anular o Solicitar Antecedentes."
+                f"No puede aprobar {act.codigo} porque tiene evidencias rechazadas sin respaldo aprobado en Etapa 2 o Etapa 4. "
+                f"Solo puede Rechazar, Anular o Solicitar Antecedentes."
             )
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         observacion = request.POST.get('observacion_verificador', '').strip()
 
         if decision in ['SOLICITUD_ANTECEDENTES', 'RECHAZADA'] and not observacion:
             messages.error(request, f"Debe escribir una observación indicando el motivo al rechazar o solicitar antecedentes en {act.codigo}.")
-            return _redirect_bandeja_con_filtros(request)
+            return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
 
         estado_anterior = act.get_estado_verificacion_display()
         estado_tubo_anterior = act.estado_tubo
@@ -3169,17 +3233,23 @@ def dictaminar_actividad_view(request, pk):
             act.fecha_cierre = timezone.localdate()
             act.etapa_seguimiento = 5
             act.fecha_etapa_5 = timezone.localdate()
-            act.obs_etapa_5 = observacion or 'Aprobada y cerrada desde Bandeja de Verificación'
+            act.obs_etapa_5 = observacion or 'Aprobada y cerrada desde Verificación'
             cierre_msg = " Actividad cerrada definitivamente (Etapa 5 completada)."
         elif decision == 'RECHAZADA':
             act.estado_tubo = 'CERRADO'
             act.fecha_cierre = timezone.localdate()
-            act.obs_etapa_5 = observacion or 'Rechazada definitivamente desde Bandeja de Verificación'
+            act.fecha_etapa_5 = timezone.localdate()
+            act.obs_etapa_5 = observacion or 'Rechazada definitivamente desde Verificación'
             cierre_msg = " Actividad rechazada y cerrada definitivamente."
         elif decision == 'ANULADA':
             act.estado_tubo = 'CERRADO'
             act.fecha_cierre = timezone.localdate()
+            act.fecha_etapa_5 = timezone.localdate()
             cierre_msg = " Registro anulado y cerrado."
+        elif decision == 'SOLICITUD_ANTECEDENTES':
+            # Reabrir a Etapa 4 para que el funcionario pueda cargar nuevos respaldos
+            act.etapa_seguimiento = 4
+            cierre_msg = " Devuelta a Etapa 4 para carga de antecedentes."
 
         act.save()
 
@@ -3206,6 +3276,7 @@ def dictaminar_actividad_view(request, pk):
             request,
             f"Dictamen registrado: Actividad {act.codigo} marcada como '{act.get_estado_verificacion_display()}'.{cierre_msg}"
         )
+        return _redirect_bandeja_con_filtros(request, actividad_id=act.id)
     return _redirect_bandeja_con_filtros(request)
 
 
@@ -3966,6 +4037,34 @@ def exportar_reporte_csv(request):
             ]))
 
     return response
+
+
+# ==============================================================================
+# API DE CONFIRMACIÓN DE VENTANA DE SESIÓN (EVITA CIERRE AL RECARGAR LA PÁGINA)
+# ==============================================================================
+@login_required(login_url='login')
+def api_sesion_ventana_ack_view(request):
+    """
+    Confirma que la pestaña activa del navegador guardó exitosamente el token de
+    ventana en sessionStorage y window.name. Solo a partir de esta confirmación
+    el cierre real de la ventana/pestaña invalida la sesión al volver a abrir la URL.
+    """
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'Método no permitido'}, status=405)
+
+    try:
+        payload = json.loads(request.body.decode('utf-8') or '{}')
+    except (ValueError, UnicodeDecodeError):
+        payload = {}
+
+    token_cliente = (payload.get('token') or '').strip()
+    token_sesion = (request.session.get('sgr_window_token') or '').strip()
+    if token_sesion and token_cliente and comparar_codigo_seguro(token_cliente, token_sesion):
+        request.session['sgr_window_ack'] = True
+        request.session.modified = True
+        return JsonResponse({'ok': True})
+
+    return JsonResponse({'ok': False}, status=400)
 
 
 # ==============================================================================

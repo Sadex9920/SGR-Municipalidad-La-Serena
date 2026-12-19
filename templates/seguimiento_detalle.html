@@ -48,6 +48,20 @@
         background: var(--muni-crimson);
         color: #ffffff;
     }
+    .sgr-etapa-tabs .nav-link {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--text-muted);
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        border-radius: 8px;
+        padding: 6px 10px;
+    }
+    .sgr-etapa-tabs .nav-link.active {
+        background: var(--muni-crimson);
+        color: #ffffff;
+        border-color: var(--muni-crimson);
+    }
     @media (max-width: 992px) {
         .timeline-5 { grid-template-columns: 1fr; }
     }
@@ -63,6 +77,17 @@
             {% else %}
                 <span class="badge bg-secondary mb-1"><i class="bi bi-person-fill me-1"></i>Vecino Particular</span>
             {% endif %}
+            {% if actividad.dias_plazo_info %}
+                {% if actividad.dias_plazo_info.estado == 'VENCIDA' %}
+                    <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 mb-1">
+                        <i class="bi bi-exclamation-octagon-fill me-1"></i>{{ actividad.dias_plazo_info.texto }}
+                    </span>
+                {% else %}
+                    <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 mb-1">
+                        <i class="bi bi-clock-fill me-1"></i>{{ actividad.dias_plazo_info.texto }}
+                    </span>
+                {% endif %}
+            {% endif %}
             <h4 class="fw-bold mb-0" style="color: var(--muni-granate);">{{ actividad.tipo_actividad }}</h4>
             <small class="text-muted">{{ actividad.descripcion }}</small>
         </div>
@@ -73,6 +98,11 @@
                     <i class="bi bi-pencil-square me-1"></i>Editar Datos
                 </a>
                 {% endif %}
+            {% endif %}
+            {% if es_verificador_exclusivo %}
+            <a href="{% url 'bandeja_verificacion' %}?q={{ actividad.codigo }}&estado=TODOS" class="btn btn-sm btn-outline-danger d-flex align-items-center fw-semibold">
+                <i class="bi bi-patch-check-fill me-1"></i>Ver en Bandeja
+            </a>
             {% endif %}
             <a href="{% url 'seguimiento_list' %}" class="btn-muni-outline text-decoration-none">
                 <i class="bi bi-arrow-left me-1"></i>Volver a Seguimiento
@@ -135,27 +165,29 @@
     </h6>
 
     <div class="timeline-5">
-        <!-- Etapa 1 -->
-        <div class="timeline-node {% if actividad.etapa_seguimiento > 1 or actividad.etapa_seguimiento == 5 %}done{% else %}current{% endif %}">
-            <div class="timeline-circle">{% if actividad.etapa_seguimiento > 1 %}✓{% else %}1{% endif %}</div>
-            <div class="small fw-bold text-uppercase text-muted" style="font-size: 0.68rem;">Entrada</div>
+        <!-- Etapa 1: SIEMPRE Lista al ingresar la actividad -->
+        <div class="timeline-node done">
+            <div class="timeline-circle">✓</div>
+            <div class="small fw-bold text-uppercase text-success" style="font-size: 0.68rem;">Entrada · Listo</div>
             <div class="fw-bold small mb-1">Solicitud (Inicio)</div>
-            <div class="badge bg-light text-dark border mb-2">{{ actividad.fecha_actividad|date:"d-m-Y" }}</div>
-            <div class="text-muted" style="font-size: 0.74rem;">Ingreso de requerimiento: {{ actividad.tipo_actividad }}</div>
+            <div class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 mb-2">
+                Listo · {{ actividad.fecha_actividad|date:"d-m-Y" }}
+            </div>
+            <div class="text-muted" style="font-size: 0.74rem;">Actividad ingresada: {{ actividad.tipo_actividad }}</div>
         </div>
 
-        <!-- Etapa 2 -->
-        <div class="timeline-node {% if actividad.etapa_seguimiento > 2 or actividad.etapa_seguimiento == 5 %}done{% elif actividad.etapa_seguimiento == 2 %}current{% endif %}">
-            <div class="timeline-circle">{% if actividad.etapa_seguimiento > 2 %}✓{% else %}2{% endif %}</div>
+        <!-- Etapa 2: Modificable por el funcionario -->
+        <div class="timeline-node {% if actividad.etapa_seguimiento >= 2 %}done{% else %}current{% endif %}">
+            <div class="timeline-circle">{% if actividad.etapa_seguimiento >= 2 %}✓{% else %}2{% endif %}</div>
             <div class="small fw-bold text-uppercase text-muted" style="font-size: 0.68rem;">Evidencia Problema</div>
             <div class="fw-bold small mb-1">Verifica Terreno</div>
             <div class="badge bg-light text-dark border mb-2">{{ actividad.fecha_etapa_2|date:"d-m-Y"|default:"Pendiente" }}</div>
             <div class="text-muted" style="font-size: 0.74rem;">{{ actividad.obs_etapa_2|default:"Verificar en terreno y subir evidencia del problema" }}</div>
         </div>
 
-        <!-- Etapa 3 -->
-        <div class="timeline-node {% if actividad.etapa_seguimiento > 3 or actividad.etapa_seguimiento == 5 %}done{% elif actividad.etapa_seguimiento == 3 %}current{% endif %}">
-            <div class="timeline-circle">{% if actividad.etapa_seguimiento > 3 %}✓{% else %}3{% endif %}</div>
+        <!-- Etapa 3: Modificable por el funcionario -->
+        <div class="timeline-node {% if actividad.etapa_seguimiento >= 3 %}done{% elif actividad.etapa_seguimiento == 2 %}current{% endif %}">
+            <div class="timeline-circle">{% if actividad.etapa_seguimiento >= 3 %}✓{% else %}3{% endif %}</div>
             <div class="small fw-bold text-uppercase text-muted" style="font-size: 0.68rem;">Proceso</div>
             <div class="fw-bold small mb-1">Asigna Reparación</div>
             <div class="badge bg-light text-dark border mb-2">{{ actividad.fecha_etapa_3|date:"d-m-Y"|default:"Pendiente" }}</div>
@@ -168,16 +200,16 @@
             </div>
         </div>
 
-        <!-- Etapa 4 -->
-        <div class="timeline-node {% if actividad.etapa_seguimiento > 4 or actividad.etapa_seguimiento == 5 %}done{% elif actividad.etapa_seguimiento == 4 %}current{% endif %}">
-            <div class="timeline-circle">{% if actividad.etapa_seguimiento > 4 %}✓{% else %}4{% endif %}</div>
+        <!-- Etapa 4: Modificable por el funcionario -->
+        <div class="timeline-node {% if actividad.etapa_seguimiento >= 4 %}done{% elif actividad.etapa_seguimiento == 3 %}current{% endif %}">
+            <div class="timeline-circle">{% if actividad.etapa_seguimiento >= 4 %}✓{% else %}4{% endif %}</div>
             <div class="small fw-bold text-uppercase text-muted" style="font-size: 0.68rem;">Evidencia Terminada</div>
             <div class="fw-bold small mb-1">Verifica Término</div>
             <div class="badge bg-light text-dark border mb-2">{{ actividad.fecha_etapa_4|date:"d-m-Y"|default:"Pendiente" }}</div>
             <div class="text-muted" style="font-size: 0.74rem;">{{ actividad.obs_etapa_4|default:"Verificar reparación en terreno y subir evidencia final" }}</div>
         </div>
 
-        <!-- Etapa 5 -->
+        <!-- Etapa 5: Exclusiva del Verificador/Supervisor (solo habilitada cuando las 4 previas están revisadas) -->
         <div class="timeline-node {% if actividad.estado_verificacion == 'APROBADA_PONDERA' or actividad.estado_verificacion == 'APROBADA_NO_PONDERA' %}done{% elif actividad.esta_cerrada_o_finalizada %}border-danger bg-danger bg-opacity-10{% elif actividad.etapa_seguimiento == 5 %}current{% endif %}">
             <div class="timeline-circle" {% if actividad.estado_verificacion == 'RECHAZADA' or actividad.estado_verificacion == 'ANULADA' %}style="background:#dc2626;color:#fff;"{% endif %}>
                 {% if actividad.estado_verificacion == 'APROBADA_PONDERA' or actividad.estado_verificacion == 'APROBADA_NO_PONDERA' %}✓{% elif actividad.estado_verificacion == 'RECHAZADA' or actividad.estado_verificacion == 'ANULADA' %}✕{% else %}5{% endif %}
@@ -193,9 +225,9 @@
                 {% elif actividad.estado_verificacion == 'RECHAZADA' or actividad.estado_verificacion == 'ANULADA' %}
                     Cerrada como {{ actividad.get_estado_verificacion_display }} en Verificación
                 {% elif actividad.etapa_seguimiento == 5 %}
-                    Etapa 4 aprobada · Pendiente dictamen final en Verificación
+                    Etapas 1–4 revisadas · Habilitada para cierre final
                 {% else %}
-                    Dictamen y cierre exclusivo del Verificador en Verificación
+                    Se habilita al aprobar o rechazar las 4 etapas anteriores
                 {% endif %}
             </div>
         </div>
@@ -203,11 +235,16 @@
 </div>
 
 <div class="row g-4">
-    <!-- Panel de Acción según la Etapa Actual -->
+    <!-- Panel Izquierdo: Gestión de Etapas 2, 3 y 4 (Funcionario) o Cierre Etapa 5 (Supervisor/Verificador) -->
     <div class="col-lg-6">
         <div class="muni-card h-100" data-tour="segdet-accion-etapa">
             <h6 class="fw-bold mb-3" style="color: var(--muni-granate);">
-                <i class="bi bi-play-circle-fill me-2"></i>Siguiente Paso del Seguimiento
+                <i class="bi bi-play-circle-fill me-2"></i>
+                {% if puede_revisar_evidencias_aqui %}
+                    Control y Cierre Final (Etapa 5)
+                {% else %}
+                    Gestión de Etapas 2, 3 y 4
+                {% endif %}
             </h6>
 
             {% if actividad.esta_cerrada_o_finalizada %}
@@ -226,139 +263,201 @@
                     </div>
                 </div>
 
-            {% elif actividad.etapa_seguimiento == 1 %}
-                {% if puede_avanzar_operativo %}
-                    <form method="post" action="{% url 'seguimiento_avanzar' actividad.id %}" enctype="multipart/form-data">
-                        {% csrf_token %}
-                        <input type="hidden" name="accion" value="etapa_2">
-                        <div class="alert alert-light border small mb-3">
-                            <strong>Etapa 2 · Evidencia del Problema:</strong> El funcionario verifica en terreno y sube la evidencia inicial del problema.
-                        </div>
-                        <div class="mb-2">
-                            <label class="form-label small fw-bold">Fecha de Verificación en Terreno</label>
-                            <input type="date" name="fecha_etapa" value="{{ hoy_iso }}" class="form-control form-control-sm" required>
-                        </div>
-                        <div class="mb-2">
-                            <label class="form-label small fw-bold">Evidencia del Problema (Foto o PDF) <span class="text-danger">*</span></label>
-                            <input type="file" name="archivo" class="form-control form-control-sm" required>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold">Observación en Terreno</label>
-                            <textarea name="observacion" rows="2" class="form-control form-control-sm" placeholder="Ej: Se verificó en terreno 3 luminarias apagadas en el pasaje..."></textarea>
-                        </div>
-                        <button type="submit" class="btn-muni w-100 justify-content-center">
-                            <i class="bi bi-camera-fill me-1"></i>Registrar Evidencia del Problema (Avanzar a Etapa 2)
+            {% elif puede_avanzar_operativo %}
+                <div class="small text-muted mb-2">
+                    <i class="bi bi-check-circle-fill text-success me-1"></i><strong>Etapa 1 (Entrada) completada.</strong> Seleccione la etapa que desea registrar o actualizar (2, 3 o 4):
+                </div>
+                <ul class="nav nav-pills sgr-etapa-tabs gap-2 mb-3" role="tablist">
+                    <li class="nav-item flex-fill" role="presentation">
+                        <button class="nav-link w-100 {% if etapa_tab_activa == 2 %}active{% endif %}" data-bs-toggle="pill" data-bs-target="#tabEtapa2" type="button">
+                            2. Problema{% if actividad.etapa_seguimiento >= 2 %} ✓{% endif %}
                         </button>
-                    </form>
-                {% else %}
-                    <div class="alert alert-light border small mb-0"><i class="bi bi-person-lock me-1 text-muted"></i>Solo <strong>{{ responsable_actual_nombre }}</strong> (responsable asignado) puede subir la evidencia del problema (Etapa 2).</div>
-                {% endif %}
-
-            {% elif actividad.etapa_seguimiento == 2 %}
-                {% if puede_avanzar_operativo %}
-                    <form method="post" action="{% url 'seguimiento_avanzar' actividad.id %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="accion" value="etapa_3">
-                        <div class="alert alert-light border small mb-3">
-                            <strong>Etapa 3 · Proceso / Asignación de Reparación:</strong> Indique a qué empresa o unidad municipal se derivó el trabajo.
-                        </div>
-                        <div class="mb-2">
-                            <label class="form-label small fw-bold">Fecha de Derivación / Inicio de Proceso</label>
-                            <input type="date" name="fecha_etapa" value="{{ hoy_iso }}" class="form-control form-control-sm" required>
-                        </div>
-                        <div class="mb-2">
-                            <label class="form-label small fw-bold">Empresa o Unidad Asignada <span class="text-danger">*</span></label>
-                            <input type="text" name="entidad_reparacion" value="{{ actividad.area_apoyo }}" class="form-control form-control-sm" placeholder="Ej: Empresa Eléctrica / Alumbrado Público / Operaciones" required>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold">Detalle del Proceso</label>
-                            <textarea name="observacion" rows="2" class="form-control form-control-sm" placeholder="Ej: Se generó orden de trabajo N° 4512 para reparación..."></textarea>
-                        </div>
-                        <button type="submit" class="btn-muni w-100 justify-content-center">
-                            <i class="bi bi-tools me-1"></i>Asignar Reparación (Avanzar a Etapa 3)
+                    </li>
+                    <li class="nav-item flex-fill" role="presentation">
+                        <button class="nav-link w-100 {% if etapa_tab_activa == 3 %}active{% endif %}" data-bs-toggle="pill" data-bs-target="#tabEtapa3" type="button">
+                            3. Proceso{% if actividad.etapa_seguimiento >= 3 %} ✓{% endif %}
                         </button>
-                    </form>
-                {% else %}
-                    <div class="alert alert-light border small mb-0"><i class="bi bi-person-lock me-1 text-muted"></i>Solo <strong>{{ responsable_actual_nombre }}</strong> (responsable asignado) puede registrar la derivación y proceso (Etapa 3).</div>
-                {% endif %}
-
-            {% elif actividad.etapa_seguimiento == 3 %}
-                {% if puede_avanzar_operativo %}
-                    <form method="post" action="{% url 'seguimiento_avanzar' actividad.id %}" enctype="multipart/form-data">
-                        {% csrf_token %}
-                        <input type="hidden" name="accion" value="etapa_4">
-                        <div class="alert alert-light border small mb-3">
-                            <strong>Etapa 4 · Evidencia Terminada:</strong> El funcionario vuelve a terreno, comprueba la reparación y sube la foto/documento del trabajo terminado.
-                        </div>
-                        <div class="mb-2">
-                            <label class="form-label small fw-bold">Fecha de Verificación de Término</label>
-                            <input type="date" name="fecha_etapa" value="{{ hoy_iso }}" class="form-control form-control-sm" required>
-                        </div>
-                        <div class="mb-2">
-                            <label class="form-label small fw-bold">Evidencia de Trabajo Terminado (Foto o PDF) <span class="text-danger">*</span></label>
-                            <input type="file" name="archivo" class="form-control form-control-sm" required>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold">Observación de Término</label>
-                            <textarea name="observacion" rows="2" class="form-control form-control-sm" placeholder="Ej: Reparación completada, luminarias funcionando correctamente..."></textarea>
-                        </div>
-                        <button type="submit" class="btn-muni w-100 justify-content-center">
-                            <i class="bi bi-check2-square me-1"></i>Subir Evidencia Terminada (Avanzar a Etapa 4)
+                    </li>
+                    <li class="nav-item flex-fill" role="presentation">
+                        <button class="nav-link w-100 {% if etapa_tab_activa == 4 %}active{% endif %}" data-bs-toggle="pill" data-bs-target="#tabEtapa4" type="button">
+                            4. Terminada{% if actividad.etapa_seguimiento >= 4 %} ✓{% endif %}
                         </button>
-                    </form>
-                {% else %}
-                    <div class="alert alert-light border small mb-0"><i class="bi bi-person-lock me-1 text-muted"></i>Solo <strong>{{ responsable_actual_nombre }}</strong> (responsable asignado) puede subir la evidencia de término (Etapa 4).</div>
-                {% endif %}
+                    </li>
+                </ul>
 
-            {% elif actividad.etapa_seguimiento == 4 or actividad.etapa_seguimiento == 5 %}
-                {% if es_verificador_exclusivo %}
-                    <div class="alert alert-info border-0 small mb-0">
-                        <div class="fw-bold"><i class="bi bi-patch-check-fill me-1"></i>Dictamen y Cierre Exclusivos en Verificación</div>
-                        <div class="mt-1 mb-2">
-                            {% if actividad.etapa_seguimiento == 5 %}
-                                La evidencia de Etapa 4 ya fue aprobada. Emita el dictamen y cierre final desde la <strong>Bandeja de Verificación</strong>.
+                <div class="tab-content">
+                    <!-- Tab Etapa 2 -->
+                    <div class="tab-pane fade {% if etapa_tab_activa == 2 %}show active{% endif %}" id="tabEtapa2">
+                        <form method="post" action="{% url 'seguimiento_avanzar' actividad.id %}" enctype="multipart/form-data">
+                            {% csrf_token %}
+                            <input type="hidden" name="accion" value="etapa_2">
+                            <div class="alert alert-light border small mb-3">
+                                <strong>Etapa 2 · Evidencia del Problema:</strong> Verifique en terreno y adjunte la fotografía o respaldo inicial del problema.
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-bold">Fecha de Verificación en Terreno</label>
+                                <input type="date" name="fecha_etapa" value="{{ actividad.fecha_etapa_2|date:'Y-m-d'|default:hoy_iso }}" class="form-control form-control-sm" required>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-bold">Evidencia del Problema (Foto o PDF) {% if not evidencias_problema %}<span class="text-danger">*</span>{% endif %}</label>
+                                <input type="file" name="archivo" class="form-control form-control-sm" {% if not evidencias_problema %}required{% endif %}>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">Observación en Terreno</label>
+                                <textarea name="observacion" rows="2" class="form-control form-control-sm" placeholder="Ej: Se verificó en terreno 3 luminarias apagadas en el pasaje...">{{ actividad.obs_etapa_2 }}</textarea>
+                            </div>
+                            <button type="submit" class="btn-muni w-100 justify-content-center">
+                                <i class="bi bi-camera-fill me-1"></i>Guardar Etapa 2 (Evidencia del Problema)
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Tab Etapa 3 -->
+                    <div class="tab-pane fade {% if etapa_tab_activa == 3 %}show active{% endif %}" id="tabEtapa3">
+                        <form method="post" action="{% url 'seguimiento_avanzar' actividad.id %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="accion" value="etapa_3">
+                            <div class="alert alert-light border small mb-3">
+                                <strong>Etapa 3 · Proceso / Asignación de Reparación:</strong> Indique la unidad municipal o empresa a cargo de la ejecución.
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-bold">Fecha de Derivación / Inicio de Proceso</label>
+                                <input type="date" name="fecha_etapa" value="{{ actividad.fecha_etapa_3|date:'Y-m-d'|default:hoy_iso }}" class="form-control form-control-sm" required>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-bold">Empresa o Unidad Asignada <span class="text-danger">*</span></label>
+                                <input type="text" name="entidad_reparacion" value="{{ actividad.entidad_reparacion|default:actividad.area_apoyo }}" class="form-control form-control-sm" placeholder="Ej: Empresa Eléctrica / Alumbrado Público / Operaciones" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">Detalle del Proceso</label>
+                                <textarea name="observacion" rows="2" class="form-control form-control-sm" placeholder="Ej: Se generó orden de trabajo N° 4512 para reparación...">{{ actividad.obs_etapa_3 }}</textarea>
+                            </div>
+                            <button type="submit" class="btn-muni w-100 justify-content-center">
+                                <i class="bi bi-tools me-1"></i>Guardar Etapa 3 (Asignar Reparación)
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Tab Etapa 4 -->
+                    <div class="tab-pane fade {% if etapa_tab_activa == 4 %}show active{% endif %}" id="tabEtapa4">
+                        <form method="post" action="{% url 'seguimiento_avanzar' actividad.id %}" enctype="multipart/form-data">
+                            {% csrf_token %}
+                            <input type="hidden" name="accion" value="etapa_4">
+                            <div class="alert alert-light border small mb-3">
+                                <strong>Etapa 4 · Evidencia Terminada:</strong> Compruebe la reparación en terreno y suba el respaldo final (Después).
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-bold">Fecha de Verificación de Término</label>
+                                <input type="date" name="fecha_etapa" value="{{ actividad.fecha_etapa_4|date:'Y-m-d'|default:hoy_iso }}" class="form-control form-control-sm" required>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-bold">Evidencia de Trabajo Terminado (Foto o PDF) {% if not evidencias_terminadas %}<span class="text-danger">*</span>{% endif %}</label>
+                                <input type="file" name="archivo" class="form-control form-control-sm" {% if not evidencias_terminadas %}required{% endif %}>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">Observación de Término</label>
+                                <textarea name="observacion" rows="2" class="form-control form-control-sm" placeholder="Ej: Reparación completada, luminarias funcionando correctamente...">{{ actividad.obs_etapa_4 }}</textarea>
+                            </div>
+                            <button type="submit" class="btn-muni w-100 justify-content-center">
+                                <i class="bi bi-check2-square me-1"></i>Guardar Etapa 4 (Evidencia Terminada)
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+            {% elif puede_revisar_evidencias_aqui %}
+                {% if puede_cerrar_etapa_5 %}
+                    <div class="alert {% if actividad.puede_aprobar_ponderar %}alert-success{% else %}alert-warning{% endif %} border-0 small mb-3">
+                        <div class="fw-bold">
+                            <i class="bi bi-patch-check-fill me-1"></i>
+                            {% if actividad.puede_aprobar_ponderar %}
+                                Etapa 5 Habilitada · Todas las evidencias previas fueron revisadas
                             {% else %}
-                                Revise y apruebe las evidencias y emita el dictamen correspondiente directamente en la <strong>Bandeja de Verificación</strong>.
+                                Etapa 5 Habilitada · Con evidencia rechazada (Rechazar / Anular / Antecedentes)
                             {% endif %}
                         </div>
-                        <a href="{% url 'bandeja_verificacion' %}?q={{ actividad.codigo }}&estado=TODOS" class="btn btn-sm text-white fw-semibold" style="background: var(--muni-crimson);">
-                            <i class="bi bi-patch-check-fill me-1"></i>Ir a Verificación ({{ actividad.codigo }})
-                        </a>
+                        <div class="mt-1">Ya puede emitir el dictamen y cierre definitivo de <strong>{{ actividad.codigo }}</strong> directamente desde aquí o en la Bandeja de Verificación.</div>
                     </div>
-                {% else %}
-                    <div class="alert alert-warning border-0 small mb-0">
-                        <div class="fw-bold"><i class="bi bi-hourglass-split me-1"></i>Esperando Dictamen del Verificador</div>
-                        <div class="mt-1">
-                            {% if actividad.etapa_seguimiento == 5 %}
-                                La evidencia de Etapa 4 fue aprobada. El cierre definitivo (Etapa 5) es exclusivo del <strong>Verificador</strong> desde la Bandeja de Verificación.
-                            {% else %}
-                                Se completó hasta la Etapa 4 con la evidencia del trabajo terminado. El <strong>Verificador</strong> revisará los respaldos y emitirá el dictamen final desde la Bandeja de Verificación.
-                            {% endif %}
+
+                    <form method="post" action="{% url 'dictaminar_actividad' actividad.id %}" class="d-flex flex-column gap-2">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="seguimiento_detalle">
+                        <div>
+                            <label class="form-label small fw-bold">Dictamen Final (Etapa 5)</label>
+                            <select name="decision" class="form-select form-select-sm fw-semibold" required>
+                                {% if actividad.puede_aprobar_ponderar %}
+                                    <option value="APROBADA_PONDERA">Aprobar, Pondera y Cerrar Etapa 5</option>
+                                    <option value="APROBADA_NO_PONDERA">Aprobar y No Pondera</option>
+                                {% endif %}
+                                <option value="SOLICITUD_ANTECEDENTES">Solicitar Antecedentes (devolver a Etapa 4)</option>
+                                <option value="RECHAZADA" {% if not actividad.puede_aprobar_ponderar %}selected{% endif %}>Rechazar Actividad y Cerrar</option>
+                                <option value="ANULADA">Anular Registro</option>
+                            </select>
                         </div>
+                        <div>
+                            <label class="form-label small fw-bold">Observación del Verificador</label>
+                            <textarea name="observacion_verificador" rows="2" class="form-control form-control-sm" placeholder="Observación o motivo del dictamen (obligatorio al rechazar o solicitar antecedentes)...">{{ actividad.observacion_verificador }}</textarea>
+                        </div>
+                        <button type="submit" class="btn-muni w-100 justify-content-center">
+                            <i class="bi bi-patch-check-fill me-1"></i>Emitir Dictamen y Cerrar Etapa 5
+                        </button>
+                    </form>
+                {% else %}
+                    <div class="alert alert-light border small mb-0">
+                        <div class="fw-bold text-dark mb-1">
+                            <i class="bi bi-lock-fill me-1" style="color: var(--muni-crimson);"></i>Cierre de Etapa 5 Bloqueado (Etapa actual: {{ actividad.etapa_seguimiento }}/5)
+                        </div>
+                        <p class="mb-2 text-muted">
+                            Solo puede cerrar la actividad cuando alcance la <strong>Etapa 5</strong>, es decir, una vez que las 4 etapas anteriores hayan sido completadas y <strong>todas las evidencias cargadas estén Aprobadas o Rechazadas</strong>.
+                        </p>
+                        <ul class="mb-0 ps-3 text-muted" style="font-size: 0.78rem;">
+                            {% if actividad.etapa_seguimiento < 4 or not tiene_evidencia_etapa_4 %}
+                                <li>Falta que el funcionario complete hasta la <strong>Etapa 4</strong> con su evidencia de término.</li>
+                            {% endif %}
+                            {% if evidencias_pendientes_count > 0 %}
+                                <li>Quedan <strong>{{ evidencias_pendientes_count }} evidencia(s)</strong> pendiente(s) o observada(s) por dictaminar en el panel derecho.</li>
+                            {% endif %}
+                        </ul>
                     </div>
                 {% endif %}
+
+            {% elif actividad.etapa_seguimiento == 5 %}
+                <div class="alert alert-success border-0 small mb-0">
+                    <div class="fw-bold"><i class="bi bi-hourglass-split me-1"></i>Etapas 1–4 Revisadas · En Etapa 5 (Pendiente de Cierre)</div>
+                    <div class="mt-1">Todas las evidencias previas ya fueron revisadas. El cierre definitivo (Etapa 5) corresponde exclusivamente al <strong>Verificador</strong>.</div>
+                </div>
+            {% else %}
+                <div class="alert alert-light border small mb-0">
+                    <i class="bi bi-person-lock me-1 text-muted"></i>
+                    Solo <strong>{{ responsable_actual_nombre }}</strong> (responsable asignado) puede modificar las Etapas 2, 3 y 4.
+                    Desde el panel derecho puede consultar todas las evidencias cargadas por etapa.
+                </div>
             {% endif %}
         </div>
     </div>
 
-    <!-- Comparativa de Evidencias Antes y Después -->
+    <!-- Panel Derecho: Evidencias por Etapa (Accesibles para Supervisor/Verificador con revisión inline) -->
     <div class="col-lg-6">
         <div class="muni-card h-100" data-tour="segdet-evidencias-comparativa">
-            <h6 class="fw-bold mb-3" style="color: var(--muni-granate);">
-                <i class="bi bi-images me-2"></i>Evidencias del Caso (Antes vs. Después)
-            </h6>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0" style="color: var(--muni-granate);">
+                    <i class="bi bi-images me-2"></i>Evidencias por Etapa (2, 3 y 4)
+                </h6>
+                <span class="badge bg-light text-dark border">{{ actividad.evidencias.count }} archivo(s)</span>
+            </div>
 
             <div class="row g-3">
+                <!-- Etapa 2: Problema (Antes) -->
                 <div class="col-md-6">
                     <div class="p-3 rounded-3 border bg-light h-100">
                         <div class="small fw-bold text-warning-emphasis mb-2">
-                            <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>Problema (Etapa 2)
+                            <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>Etapa 2 · Problema (Antes)
                         </div>
                         {% for ev in evidencias_problema %}
                             <div class="mb-2 p-2 bg-white rounded border">
                                 <div class="d-flex justify-content-between align-items-center gap-1">
                                     <a href="{% url 'descargar_evidencia_segura' ev.id %}" target="_blank" class="fw-semibold small text-decoration-none" style="color: var(--muni-crimson);">
-                                        <i class="bi bi-file-earmark-arrow-down-fill me-1"></i>{{ ev.codigo }}
+                                        <i class="bi bi-eye-fill me-1"></i>{{ ev.codigo }}
                                     </a>
                                     <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" style="font-size: 0.68rem;" title="Verificar integridad SHA-256"
                                             onclick="verificarIntegridadSGR('{% url 'verificar_integridad_documento' 'evidencia' ev.id %}')">
@@ -366,7 +465,7 @@
                                     </button>
                                 </div>
                                 <div class="d-flex justify-content-between align-items-center mt-1">
-                                    <small class="text-muted" style="font-size: 0.72rem;">{{ ev.fecha_carga|date:"d/m/Y H:i" }}</small>
+                                    <small class="text-muted" style="font-size: 0.70rem;">{{ ev.fecha_carga|date:"d/m/Y H:i" }}</small>
                                     {% if ev.estado_revision == 'APROBADA' %}
                                         <span class="badge bg-success" style="font-size: 0.65rem;"><i class="bi bi-check-circle-fill me-1"></i>Aprobada</span>
                                     {% elif ev.estado_revision == 'OBSERVADA' %}
@@ -377,8 +476,23 @@
                                         <span class="badge bg-secondary" style="font-size: 0.65rem;">Pendiente</span>
                                     {% endif %}
                                 </div>
-                                {% if ev.observacion %}<small class="text-dark d-block" style="font-size: 0.74rem;">{{ ev.observacion }}</small>{% endif %}
-                                {% if ev.observacion_revision %}<small class="text-muted d-block" style="font-size: 0.72rem;"><strong>Obs. Verificador:</strong> {{ ev.observacion_revision }}</small>{% endif %}
+                                {% if ev.observacion %}<small class="text-dark d-block mt-1" style="font-size: 0.72rem;">{{ ev.observacion }}</small>{% endif %}
+                                {% if ev.observacion_revision %}<small class="text-muted d-block mt-1" style="font-size: 0.70rem;"><strong>Obs. Verificador:</strong> {{ ev.observacion_revision }}</small>{% endif %}
+
+                                {% if puede_revisar_evidencias_aqui and ev.estado_revision != 'APROBADA' and ev.estado_revision != 'RECHAZADA' %}
+                                    <form method="post" action="{% url 'dictaminar_evidencia' ev.id %}" class="mt-2 pt-2 border-top">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="next" value="seguimiento_detalle">
+                                        <input type="text" name="observacion_revision" value="{{ ev.observacion_revision }}" class="form-control form-control-sm mb-1" style="font-size: 0.70rem;" placeholder="Observación (obligatoria si observa/rechaza)...">
+                                        <div class="d-flex gap-1">
+                                            <button type="submit" name="accion_evidencia" value="APROBADA" class="btn btn-sm btn-outline-success py-0 px-1 flex-fill fw-semibold" style="font-size: 0.68rem;">Aprobar</button>
+                                            {% if ev.estado_revision != 'OBSERVADA' %}
+                                            <button type="submit" name="accion_evidencia" value="OBSERVADA" class="btn btn-sm btn-outline-warning text-dark py-0 px-1 flex-fill fw-semibold" style="font-size: 0.68rem;">Observar</button>
+                                            {% endif %}
+                                            <button type="submit" name="accion_evidencia" value="RECHAZADA" class="btn btn-sm btn-outline-danger py-0 px-1 flex-fill fw-semibold" style="font-size: 0.68rem;">Rechazar</button>
+                                        </div>
+                                    </form>
+                                {% endif %}
                             </div>
                         {% empty %}
                             <p class="small text-muted mb-0">Aún no se sube evidencia del problema.</p>
@@ -386,16 +500,17 @@
                     </div>
                 </div>
 
+                <!-- Etapa 4: Terminado (Después) -->
                 <div class="col-md-6">
                     <div class="p-3 rounded-3 border bg-light h-100">
                         <div class="small fw-bold text-success mb-2">
-                            <i class="bi bi-check-circle-fill text-success me-1"></i>Terminado (Etapa 4)
+                            <i class="bi bi-check-circle-fill text-success me-1"></i>Etapa 4 · Terminado (Después)
                         </div>
                         {% for ev in evidencias_terminadas %}
                             <div class="mb-2 p-2 bg-white rounded border">
                                 <div class="d-flex justify-content-between align-items-center gap-1">
                                     <a href="{% url 'descargar_evidencia_segura' ev.id %}" target="_blank" class="fw-semibold small text-decoration-none text-success">
-                                        <i class="bi bi-file-earmark-check-fill me-1"></i>{{ ev.codigo }}
+                                        <i class="bi bi-eye-fill me-1"></i>{{ ev.codigo }}
                                     </a>
                                     <button type="button" class="btn btn-sm btn-outline-success py-0 px-1" style="font-size: 0.68rem;" title="Verificar integridad SHA-256"
                                             onclick="verificarIntegridadSGR('{% url 'verificar_integridad_documento' 'evidencia' ev.id %}')">
@@ -403,7 +518,7 @@
                                     </button>
                                 </div>
                                 <div class="d-flex justify-content-between align-items-center mt-1">
-                                    <small class="text-muted" style="font-size: 0.72rem;">{{ ev.fecha_carga|date:"d/m/Y H:i" }}</small>
+                                    <small class="text-muted" style="font-size: 0.70rem;">{{ ev.fecha_carga|date:"d/m/Y H:i" }}</small>
                                     {% if ev.estado_revision == 'APROBADA' %}
                                         <span class="badge bg-success" style="font-size: 0.65rem;"><i class="bi bi-check-circle-fill me-1"></i>Aprobada</span>
                                     {% elif ev.estado_revision == 'OBSERVADA' %}
@@ -414,14 +529,86 @@
                                         <span class="badge bg-secondary" style="font-size: 0.65rem;">Pendiente</span>
                                     {% endif %}
                                 </div>
-                                {% if ev.observacion %}<small class="text-dark d-block" style="font-size: 0.74rem;">{{ ev.observacion }}</small>{% endif %}
-                                {% if ev.observacion_revision %}<small class="text-muted d-block" style="font-size: 0.72rem;"><strong>Obs. Verificador:</strong> {{ ev.observacion_revision }}</small>{% endif %}
+                                {% if ev.observacion %}<small class="text-dark d-block mt-1" style="font-size: 0.72rem;">{{ ev.observacion }}</small>{% endif %}
+                                {% if ev.observacion_revision %}<small class="text-muted d-block mt-1" style="font-size: 0.70rem;"><strong>Obs. Verificador:</strong> {{ ev.observacion_revision }}</small>{% endif %}
+
+                                {% if puede_revisar_evidencias_aqui and ev.estado_revision != 'APROBADA' and ev.estado_revision != 'RECHAZADA' %}
+                                    <form method="post" action="{% url 'dictaminar_evidencia' ev.id %}" class="mt-2 pt-2 border-top">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="next" value="seguimiento_detalle">
+                                        <input type="text" name="observacion_revision" value="{{ ev.observacion_revision }}" class="form-control form-control-sm mb-1" style="font-size: 0.70rem;" placeholder="Observación (obligatoria si observa/rechaza)...">
+                                        <div class="d-flex gap-1">
+                                            <button type="submit" name="accion_evidencia" value="APROBADA" class="btn btn-sm btn-outline-success py-0 px-1 flex-fill fw-semibold" style="font-size: 0.68rem;">Aprobar</button>
+                                            {% if ev.estado_revision != 'OBSERVADA' %}
+                                            <button type="submit" name="accion_evidencia" value="OBSERVADA" class="btn btn-sm btn-outline-warning text-dark py-0 px-1 flex-fill fw-semibold" style="font-size: 0.68rem;">Observar</button>
+                                            {% endif %}
+                                            <button type="submit" name="accion_evidencia" value="RECHAZADA" class="btn btn-sm btn-outline-danger py-0 px-1 flex-fill fw-semibold" style="font-size: 0.68rem;">Rechazar</button>
+                                        </div>
+                                    </form>
+                                {% endif %}
                             </div>
                         {% empty %}
                             <p class="small text-muted mb-0">Aún no se sube evidencia de término.</p>
                         {% endfor %}
                     </div>
                 </div>
+
+                <!-- Etapa 3: Respaldos Generales / Proceso -->
+                {% if evidencias_generales %}
+                <div class="col-12">
+                    <div class="p-3 rounded-3 border bg-light">
+                        <div class="small fw-bold text-primary mb-2">
+                            <i class="bi bi-paperclip me-1"></i>Etapa 3 · Respaldos de Proceso / Generales
+                        </div>
+                        <div class="row g-2">
+                            {% for ev in evidencias_generales %}
+                            <div class="col-md-6">
+                                <div class="p-2 bg-white rounded border h-100">
+                                    <div class="d-flex justify-content-between align-items-center gap-1">
+                                        <a href="{% url 'descargar_evidencia_segura' ev.id %}" target="_blank" class="fw-semibold small text-decoration-none text-primary">
+                                            <i class="bi bi-eye-fill me-1"></i>{{ ev.codigo }}
+                                        </a>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" style="font-size: 0.68rem;" title="Verificar integridad SHA-256"
+                                                onclick="verificarIntegridadSGR('{% url 'verificar_integridad_documento' 'evidencia' ev.id %}')">
+                                            <i class="bi bi-fingerprint"></i> SHA-256
+                                        </button>
+                                    </div>
+                                    <div class="d-flex justify-content-between align-items-center mt-1">
+                                        <small class="text-muted" style="font-size: 0.70rem;">{{ ev.fecha_carga|date:"d/m/Y H:i" }}</small>
+                                        {% if ev.estado_revision == 'APROBADA' %}
+                                            <span class="badge bg-success" style="font-size: 0.65rem;">Aprobada</span>
+                                        {% elif ev.estado_revision == 'OBSERVADA' %}
+                                            <span class="badge bg-warning text-dark" style="font-size: 0.65rem;">Observada</span>
+                                        {% elif ev.estado_revision == 'RECHAZADA' %}
+                                            <span class="badge bg-danger" style="font-size: 0.65rem;">Rechazada</span>
+                                        {% else %}
+                                            <span class="badge bg-secondary" style="font-size: 0.65rem;">Pendiente</span>
+                                        {% endif %}
+                                    </div>
+                                    {% if ev.observacion %}<small class="text-dark d-block mt-1" style="font-size: 0.72rem;">{{ ev.observacion }}</small>{% endif %}
+                                    {% if ev.observacion_revision %}<small class="text-muted d-block mt-1" style="font-size: 0.70rem;"><strong>Obs. Verificador:</strong> {{ ev.observacion_revision }}</small>{% endif %}
+
+                                    {% if puede_revisar_evidencias_aqui and ev.estado_revision != 'APROBADA' and ev.estado_revision != 'RECHAZADA' %}
+                                        <form method="post" action="{% url 'dictaminar_evidencia' ev.id %}" class="mt-2 pt-2 border-top">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="next" value="seguimiento_detalle">
+                                            <input type="text" name="observacion_revision" value="{{ ev.observacion_revision }}" class="form-control form-control-sm mb-1" style="font-size: 0.70rem;" placeholder="Observación (obligatoria si observa/rechaza)...">
+                                            <div class="d-flex gap-1">
+                                                <button type="submit" name="accion_evidencia" value="APROBADA" class="btn btn-sm btn-outline-success py-0 px-1 flex-fill fw-semibold" style="font-size: 0.68rem;">Aprobar</button>
+                                                {% if ev.estado_revision != 'OBSERVADA' %}
+                                                <button type="submit" name="accion_evidencia" value="OBSERVADA" class="btn btn-sm btn-outline-warning text-dark py-0 px-1 flex-fill fw-semibold" style="font-size: 0.68rem;">Observar</button>
+                                                {% endif %}
+                                                <button type="submit" name="accion_evidencia" value="RECHAZADA" class="btn btn-sm btn-outline-danger py-0 px-1 flex-fill fw-semibold" style="font-size: 0.68rem;">Rechazar</button>
+                                            </div>
+                                        </form>
+                                    {% endif %}
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
             </div>
         </div>
     </div>

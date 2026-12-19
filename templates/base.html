@@ -23,24 +23,101 @@
         (function() {
             try {
                 var guard = {{ sgr_session_guard_json|safe }};
-                function validarVentana() {
+                var WN_PREFIX = 'sgr_wt:';
+
+                function obtenerCsrf() {
+                    var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+                    return m ? decodeURIComponent(m[1]) : '';
+                }
+
+                function guardarTokenVentana(tok) {
+                    var guardado = false;
+                    try {
+                        sessionStorage.setItem('sgr_window_token', tok);
+                        if (sessionStorage.getItem('sgr_window_token') === tok) {
+                            guardado = true;
+                        }
+                    } catch (e) {}
+                    try {
+                        window.name = WN_PREFIX + tok;
+                        if (window.name === WN_PREFIX + tok) {
+                            guardado = true;
+                        }
+                    } catch (e) {}
+                    return guardado;
+                }
+
+                function tieneTokenVentana(tok) {
+                    var ssOk = false;
+                    var wnOk = false;
+                    try { ssOk = (sessionStorage.getItem('sgr_window_token') === tok); } catch (e) {}
+                    try { wnOk = (window.name === WN_PREFIX + tok); } catch (e) {}
+                    if (ssOk || wnOk) {
+                        guardarTokenVentana(tok);
+                        return true;
+                    }
+                    return false;
+                }
+
+                function esRecargaNavegador() {
+                    try {
+                        var entries = performance.getEntriesByType && performance.getEntriesByType('navigation');
+                        if (entries && entries.length && entries[0].type === 'reload') {
+                            return true;
+                        }
+                        if (performance.navigation && performance.navigation.type === 1) {
+                            return true;
+                        }
+                    } catch (e) {}
+                    return false;
+                }
+
+                function confirmarAckServidor(tok) {
+                    if (!guard.ack_url || document.visibilityState === 'prerender') return;
+                    try {
+                        fetch(guard.ack_url, {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            keepalive: true,
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRFToken': obtenerCsrf()
+                            },
+                            body: JSON.stringify({ token: tok })
+                        }).catch(function() {});
+                    } catch (e) {}
+                }
+
+                function validarVentana(esBfCache) {
                     if (guard.needs_logout) {
                         document.documentElement.style.visibility = 'hidden';
                         window.location.replace(guard.logout_url);
                         return;
                     }
                     if (guard.init) {
-                        sessionStorage.setItem('sgr_window_token', guard.token);
-                        guard.init = false;
-                    } else if (sessionStorage.getItem('sgr_window_token') !== guard.token) {
-                        document.documentElement.style.visibility = 'hidden';
-                        window.location.replace(guard.logout_url);
+                        if (guardarTokenVentana(guard.token)) {
+                            guard.init = false;
+                            confirmarAckServidor(guard.token);
+                        }
+                        return;
                     }
+                    if (tieneTokenVentana(guard.token)) {
+                        return;
+                    }
+                    // Nunca cerrar sesión al recargar la página (F5 / Ctrl+R / botón recargar)
+                    if (!esBfCache && esRecargaNavegador()) {
+                        guardarTokenVentana(guard.token);
+                        return;
+                    }
+                    // Ventana/pestaña nueva abierta tras cerrar la página -> cerrar sesión
+                    document.documentElement.style.visibility = 'hidden';
+                    window.location.replace(guard.logout_url);
                 }
-                validarVentana();
+
+                validarVentana(false);
                 window.addEventListener('pageshow', function(ev) {
                     if (ev.persisted) {
-                        validarVentana();
+                        validarVentana(true);
                     }
                 });
             } catch (e) {}
@@ -383,7 +460,7 @@
         {% endif %}
 
         <div class="sgr-sidebar-mobile-footer d-lg-none">
-            <a href="{% url 'logout' %}" class="sgr-sidebar-logout-link" onclick="try{sessionStorage.removeItem('sgr_window_token');}catch(e){}">
+            <a href="{% url 'logout' %}" class="sgr-sidebar-logout-link" onclick="try{sessionStorage.removeItem('sgr_window_token');window.name='';}catch(e){}">
                 <i class="bi bi-box-arrow-right"></i>
                 <span>Cerrar sesión (@{{ request.user.username }})</span>
             </a>
@@ -480,7 +557,7 @@
                     </small>
                 </div>
             </div>
-            <a href="{% url 'logout' %}" class="btn btn-sm btn-light fw-bold ms-1 ms-md-2 text-nowrap flex-shrink-0 sgr-logout-btn" style="color: var(--muni-granate);" title="Cerrar sesión" onclick="try{sessionStorage.removeItem('sgr_window_token');}catch(e){}">
+            <a href="{% url 'logout' %}" class="btn btn-sm btn-light fw-bold ms-1 ms-md-2 text-nowrap flex-shrink-0 sgr-logout-btn" style="color: var(--muni-granate);" title="Cerrar sesión" onclick="try{sessionStorage.removeItem('sgr_window_token');window.name='';}catch(e){}">
                 <i class="bi bi-box-arrow-right"></i> <span>Salir</span>
             </a>
         </div>

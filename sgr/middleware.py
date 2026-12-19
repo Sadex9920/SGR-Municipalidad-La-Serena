@@ -37,6 +37,7 @@ class PrimerAccesoMiddleware:
                     path.startswith(admin_home_url)
                     or path.startswith('/static/')
                     or path.startswith('/api/tutorial/')
+                    or path.startswith('/api/sesion/')
                     or path in rutas_exactas_super
                 )
                 if not permitido_super:
@@ -59,7 +60,7 @@ class PrimerAccesoMiddleware:
                     reverse('politica_privacidad'),
                     reverse('logout'),
                 ]
-                if request.path not in rutas_permitidas_terminos and not request.path.startswith('/static/'):
+                if request.path not in rutas_permitidas_terminos and not request.path.startswith(('/static/', '/api/sesion/')):
                     return redirect('aceptar_terminos_obligatorio')
             elif func and func.debe_cambiar_clave:
                 rutas_permitidas_clave = [
@@ -68,7 +69,7 @@ class PrimerAccesoMiddleware:
                     reverse('politica_privacidad'),
                     reverse('logout'),
                 ]
-                if request.path not in rutas_permitidas_clave and not request.path.startswith('/static/'):
+                if request.path not in rutas_permitidas_clave and not request.path.startswith(('/static/', '/api/sesion/')):
                     return redirect('cambiar_clave_obligatorio')
 
         return self.get_response(request)
@@ -163,4 +164,5 @@ class CabecerasSeguridadSGRMiddleware:
         if 'text/html' in content_type:
             response.setdefault('Content-Security-Policy', self.CSP_POLICY)
         return response
+
 

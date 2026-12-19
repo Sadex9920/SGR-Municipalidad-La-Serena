@@ -138,7 +138,7 @@
             <h6 class="fw-bold mb-0" style="color: var(--muni-granate);">
                 <i class="bi bi-card-checklist me-2"></i>Historial de Actividades y Estado de Revisión
             </h6>
-            <small class="text-muted">Filtre en vivo por funcionario, meta, solicitante o código y actualice etapas (1 a 4) o evidencias</small>
+            <small class="text-muted">Filtre en vivo por funcionario, meta, solicitante o código y actualice etapas (2 a 4) o evidencias</small>
         </div>
         <form method="get" class="d-flex flex-wrap align-items-center gap-2" data-tour="act-filtros">
             <span id="countActividadesVivo" class="badge bg-light text-muted border small"></span>
@@ -320,24 +320,24 @@
                             <i class="bi bi-person-lock fs-4 text-muted"></i>
                             <div>
                                 <div class="fw-bold small text-dark">Asignada a {{ act.responsable_trabajo_nombre }}</div>
-                                <div style="font-size: 0.76rem;">Solo el funcionario asignado a este trabajo puede subir evidencias o cambiar su etapa de seguimiento (1 a 4).</div>
+                                <div style="font-size: 0.76rem;">Solo el funcionario asignado a este trabajo puede subir evidencias o cambiar su etapa de seguimiento (2 a 4).</div>
                             </div>
                         </div>
                     {% else %}
                         <div class="sgr-act-upload-box">
                             <div class="small fw-bold mb-2" style="color: var(--muni-granate); font-size: 0.76rem; letter-spacing: 0.3px;">
-                                <i class="bi bi-sliders me-1"></i>ACTUALIZAR ETAPA (1 A 4) / SUBIR EVIDENCIA
+                                <i class="bi bi-sliders me-1"></i>ACTUALIZAR ETAPA (2 A 4) / SUBIR EVIDENCIA
                             </div>
                             <form method="post" action="{% url 'adjuntar_evidencia' act.id %}" enctype="multipart/form-data" class="sgr-form-evidencia-etapa">
                                 {% csrf_token %}
                                 <input type="hidden" name="tipo_archivo" value="Fotografía / Documento">
                                 <div class="row g-2 mb-2">
                                     <div class="col-sm-6">
-                                        <label class="form-label mb-1 text-muted" style="font-size: 0.7rem; font-weight: 700;">Etapa de Seguimiento</label>
+                                        <label class="form-label mb-1 text-muted" style="font-size: 0.7rem; font-weight: 700;">Etapa de Seguimiento (Etapa 1 Listo ✓)</label>
                                         <select name="etapa_seguimiento" class="form-select form-select-sm fw-semibold sgr-select-etapa-seg"
                                                 style="border-color: rgba(165, 28, 48, 0.35); color: var(--muni-granate);"
-                                                title="Seleccione etapa 1 a 4 (Etapa 5 es exclusiva de verificación)">
-                                            <option value="1" {% if act.etapa_seguimiento == 1 %}selected{% endif %}>Etapa 1 · Entrada</option>
+                                                title="La Etapa 1 ya está lista; seleccione Etapa 2, 3 o 4">
+                                            <option value="" disabled {% if act.etapa_seguimiento == 1 %}selected{% endif %}>Etapa 1 · Entrada (Listo ✓)</option>
                                             <option value="2" {% if act.etapa_seguimiento == 2 %}selected{% endif %}>Etapa 2 · Evid. Problema</option>
                                             <option value="3" {% if act.etapa_seguimiento == 3 %}selected{% endif %}>Etapa 3 · Proceso</option>
                                             <option value="4" {% if act.etapa_seguimiento == 4 %}selected{% endif %}>Etapa 4 · Evid. Terminada</option>

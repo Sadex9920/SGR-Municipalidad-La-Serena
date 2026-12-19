@@ -102,15 +102,11 @@ def tour_context(request):
         'admin_sgr_home': _safe_reverse('admin_sgr_home'),
     }
 
-    # Guardia de cierre de ventana/sesión
+    # Guardia de cierre de ventana/sesión (solo cierra al cerrar la ventana/pestaña, NUNCA al recargar)
     session_token = request.session.get('sgr_window_token')
     session_ack = request.session.get('sgr_window_ack', False)
-    es_pagina_html = (
-        request.method == 'GET'
-        and not request.path.startswith('/api/')
-        and request.headers.get('X-Requested-With') != 'XMLHttpRequest'
-    )
     logout_url = _safe_reverse('logout') + '?razon=ventana_cerrada'
+    ack_url = _safe_reverse('api_sesion_ventana_ack')
 
     if not session_token:
         guard_data = {
@@ -118,15 +114,17 @@ def tour_context(request):
             'init': False,
             'token': '',
             'logout_url': logout_url,
+            'ack_url': ack_url,
         }
     elif not session_ack:
-        if es_pagina_html:
-            request.session['sgr_window_ack'] = True
+        # NO marcamos sgr_window_ack aquí durante el GET: se confirma vía POST
+        # únicamente cuando el navegador real guarda el token en sessionStorage + window.name.
         guard_data = {
             'needs_logout': False,
             'init': True,
             'token': session_token,
             'logout_url': logout_url,
+            'ack_url': ack_url,
         }
     else:
         guard_data = {
@@ -134,6 +132,7 @@ def tour_context(request):
             'init': False,
             'token': session_token,
             'logout_url': logout_url,
+            'ack_url': ack_url,
         }
 
     return {
@@ -155,3 +154,4 @@ def tour_context(request):
             'rutas': rutas,
         }
     }
+

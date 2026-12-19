@@ -545,11 +545,17 @@ class Actividad(models.Model):
             if not self.fecha_etapa_5:
                 self.fecha_etapa_5 = timezone.localdate()
 
-        # Cálculo automático de estado VENCIDO en el Tubo
-        if self.ingresa_al_tubo and self.fecha_compromiso:
-            hoy = timezone.now().date()
-            if hoy > self.fecha_compromiso and self.estado_tubo in ['PENDIENTE', 'EN_PROCESO']:
-                self.estado_tubo = 'VENCIDO'
+        # Sincronización bidireccional de estado VENCIDO en el Tubo según fecha_compromiso (hora local Chile)
+        if self.ingresa_al_tubo and not self.esta_cerrada_o_finalizada:
+            hoy = timezone.localdate()
+            if self.fecha_compromiso:
+                if hoy > self.fecha_compromiso and self.estado_tubo in ['PENDIENTE', 'EN_PROCESO']:
+                    self.estado_tubo = 'VENCIDO'
+                elif hoy <= self.fecha_compromiso and self.estado_tubo == 'VENCIDO':
+                    # Si la fecha de compromiso fue actualizada a hoy o futuro, deja de estar vencida
+                    self.estado_tubo = 'EN_PROCESO' if self.etapa_seguimiento >= 3 else 'PENDIENTE'
+            elif self.estado_tubo == 'VENCIDO':
+                self.estado_tubo = 'EN_PROCESO' if self.etapa_seguimiento >= 3 else 'PENDIENTE'
         super().save(*args, **kwargs)
 
     @property
@@ -585,23 +591,57 @@ class Actividad(models.Model):
     def esta_vencida(self):
         if self.esta_cerrada_o_finalizada:
             return False
-        if self.estado_tubo == 'VENCIDO':
-            return True
-        if self.fecha_compromiso and timezone.localdate() > self.fecha_compromiso:
-            return True
-        return False
+        # La fecha_compromiso es la fuente de verdad cuando existe (evita contradicciones al actualizar fecha)
+        if self.fecha_compromiso:
+            return timezone.localdate() > self.fecha_compromiso
+        return self.estado_tubo == 'VENCIDO'
+
+    @property
+    def tiene_evidencias_pendientes_revision(self):
+        return any(e.estado_revision in ('PENDIENTE', 'OBSERVADA') for e in self.evidencias.all())
+
+    @property
+    def todas_evidencias_previas_revisadas(self):
+        """
+        True solo si se completaron las 4 etapas anteriores (etapa_seguimiento >= 4),
+        existe al menos una evidencia de Etapa 4 (Terminado) y TODAS las evidencias
+        cargadas en etapas previas ya fueron dictaminadas como APROBADA o RECHAZADA
+        (ninguna Pendiente ni Observada).
+        """
+        if self.etapa_seguimiento < 4:
+            return False
+        evs = list(self.evidencias.all())
+        tiene_etapa_4 = any(e.etapa == 'TERMINADO' for e in evs)
+        if not tiene_etapa_4:
+            return False
+        return all(e.estado_revision in ('APROBADA', 'RECHAZADA') for e in evs)
 
     @property
     def puede_dictaminar_final(self):
+        """
+        El Verificador/Supervisor SOLO puede cerrar la actividad cuando está en Etapa 5
+        (nunca en Etapa 1, 2, 3 ni 4) y las 4 etapas anteriores han sido aprobadas o rechazadas.
+        """
         if self.esta_cerrada_o_finalizada:
             return False
-        return self.etapa_seguimiento == 5 or self.esta_vencida
+        return self.etapa_seguimiento == 5 and self.todas_evidencias_previas_revisadas
 
     @property
     def puede_aprobar_ponderar(self):
-        if self.esta_cerrada_o_finalizada:
+        """
+        En Etapa 5, solo puede aprobar/ponderar si cuenta con al menos una evidencia
+        APROBADA en Etapa 4 (Terminado) y, de existir evidencias en Etapa 2 (Problema),
+        al menos una de ellas también fue APROBADA.
+        """
+        if not self.puede_dictaminar_final:
             return False
-        return self.etapa_seguimiento == 5
+        evs = list(self.evidencias.all())
+        if not any(e.etapa == 'TERMINADO' and e.estado_revision == 'APROBADA' for e in evs):
+            return False
+        evs_problema = [e for e in evs if e.etapa == 'PROBLEMA']
+        if evs_problema and not any(e.estado_revision == 'APROBADA' for e in evs_problema):
+            return False
+        return True
 
     @property
     def dias_plazo_info(self):

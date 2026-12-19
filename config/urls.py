@@ -79,6 +79,9 @@ urlpatterns = [
     path('reportes-bitacora/', views.reportes_bitacora_view, name='reportes_bitacora'),
     path('reportes-bitacora/exportar/', views.exportar_reporte_csv, name='exportar_reporte_csv'),
 
+    # API Guardia de Ventana de Sesión (Cierre solo al cerrar pestaña/ventana, nunca al recargar)
+    path('api/sesion/ventana-ack/', views.api_sesion_ventana_ack_view, name='api_sesion_ventana_ack'),
+
     # API Tour Virtual Interactivo y Centro de Ayuda
     path('api/tutorial/marcar/', views.api_tutorial_marcar_view, name='api_tutorial_marcar'),
     path('api/tutorial/reiniciar/', views.api_tutorial_reiniciar_view, name='api_tutorial_reiniciar'),

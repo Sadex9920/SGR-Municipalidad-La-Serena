@@ -139,14 +139,27 @@
                     </td>
                     <td>
                         <div class="mini-steps mb-1">
-                            {% for paso in pasos_lista %}
-                                <span class="mini-step-dot {% if act.etapa_seguimiento > paso or act.etapa_seguimiento == 5 %}done{% elif act.etapa_seguimiento == paso %}current{% endif %}"
-                                      title="Etapa {{ paso }}">
-                                    {% if act.etapa_seguimiento > paso or act.etapa_seguimiento == 5 %}✓{% else %}{{ paso }}{% endif %}
-                                </span>
-                            {% endfor %}
+                            <!-- Paso 1 siempre listo al ingresar la actividad -->
+                            <span class="mini-step-dot done" title="Etapa 1 · Entrada (Listo)">✓</span>
+                            <span class="mini-step-dot {% if act.etapa_seguimiento >= 2 %}done{% else %}current{% endif %}" title="Etapa 2 · Evidencia Problema">
+                                {% if act.etapa_seguimiento >= 2 %}✓{% else %}2{% endif %}
+                            </span>
+                            <span class="mini-step-dot {% if act.etapa_seguimiento >= 3 %}done{% elif act.etapa_seguimiento == 2 %}current{% endif %}" title="Etapa 3 · Proceso">
+                                {% if act.etapa_seguimiento >= 3 %}✓{% else %}3{% endif %}
+                            </span>
+                            <span class="mini-step-dot {% if act.etapa_seguimiento >= 4 %}done{% elif act.etapa_seguimiento == 3 %}current{% endif %}" title="Etapa 4 · Evidencia Terminada">
+                                {% if act.etapa_seguimiento >= 4 %}✓{% else %}4{% endif %}
+                            </span>
+                            <span class="mini-step-dot {% if act.estado_verificacion == 'APROBADA_PONDERA' or act.estado_verificacion == 'APROBADA_NO_PONDERA' %}done{% elif act.estado_verificacion == 'RECHAZADA' or act.estado_verificacion == 'ANULADA' %}bg-danger text-white border-danger{% elif act.etapa_seguimiento == 5 %}current{% endif %}" title="Etapa 5 · Cierre">
+                                {% if act.estado_verificacion == 'APROBADA_PONDERA' or act.estado_verificacion == 'APROBADA_NO_PONDERA' %}✓{% elif act.estado_verificacion == 'RECHAZADA' or act.estado_verificacion == 'ANULADA' %}✕{% else %}5{% endif %}
+                            </span>
                         </div>
                         <small class="text-muted fw-semibold">{{ act.get_etapa_seguimiento_display }}</small>
+                        {% if act.evidencias.all %}
+                            <span class="badge bg-light text-dark border ms-1" style="font-size: 0.68rem;">
+                                <i class="bi bi-paperclip me-1"></i>{{ act.evidencias.all|length }} evid.
+                            </span>
+                        {% endif %}
                     </td>
                     <td>
                         <small class="fw-semibold">{{ act.entidad_reparacion|default:act.area_apoyo|default:"Sin derivar aún" }}</small>
