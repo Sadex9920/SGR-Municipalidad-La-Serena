@@ -14,21 +14,40 @@
 </div>
 
 <div class="muni-card animate-fade-up delay-1">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4 border-bottom pb-3">
-        <div>
-            <h4 class="fw-bold mb-0" style="color: var(--muni-granate);"><i class="bi bi-person-vcard-fill me-2"></i>Directorio de Vecinos</h4>
-            <small class="text-muted">Catastro completo de vecinos por RUT, nombre, dirección, contacto, delegación y territorio</small>
-            <div><span class="badge bg-light text-secondary border mt-1"><i class="bi bi-shield-lock me-1"></i>Alta y Consulta (Modificación solo Superusuario)</span></div>
-        </div>
-        <div class="d-flex flex-wrap align-items-center gap-2">
-            <span id="countTablaVecinos" class="badge bg-light text-muted border small"></span>
-            <div class="input-group input-group-sm sgr-live-filter-group">
-                <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-                <input type="text" class="form-control" placeholder="Buscar por RUT, nombre, dirección, correo o territorio..."
-                       data-sgr-live-table="#tablaVecinos" data-sgr-live-count="#countTablaVecinos">
+    <div class="mb-3 border-bottom pb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h4 class="fw-bold mb-0" style="color: var(--muni-granate);"><i class="bi bi-person-vcard-fill me-2"></i>Directorio de Vecinos</h4>
+                <small class="text-muted">Catastro completo de vecinos por RUT, nombre, dirección, contacto, delegación y territorio</small>
+                <div><span class="badge bg-light text-secondary border mt-1"><i class="bi bi-shield-lock me-1"></i>Alta y Consulta (Modificación solo Superusuario)</span></div>
             </div>
-            <a href="{% url 'vecinos_crear' %}" class="btn-muni" data-tour="vecinos-btn-nuevo"><i class="bi bi-plus-circle-fill"></i> Registrar Vecino</a>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span id="countTablaVecinos" class="badge bg-light text-dark border py-2 px-2">
+                    Mostrando {{ vecinos|length }} vecino(s)
+                </span>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="limpiarFiltrosVecinos()" title="Limpiar filtro">
+                    <i class="bi bi-x-circle me-1"></i>Limpiar
+                </button>
+                <a href="{% url 'vecinos_crear' %}" class="btn-muni" data-tour="vecinos-btn-nuevo"><i class="bi bi-plus-circle-fill"></i> Registrar Vecino</a>
+            </div>
         </div>
+
+        <form method="get" id="formFiltrosVecinos" class="row gx-3 gy-2 align-items-end">
+            <div class="col-lg-6 col-md-8">
+                <label class="form-label small fw-bold text-muted mb-1">Vecino</label>
+                <select name="vecino" id="filtroVecinoDirectorio" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar vecino por nombre o RUT..."
+                        onchange="filtrarVecinosEnVivo()">
+                    <option value="">Todos los vecinos</option>
+                    {% for vf in vecinos_filtro %}
+                        <option value="{{ vf.id }}" {% if vecino_filtro == vf.id|stringformat:"s" %}selected{% endif %}>
+                            {{ vf.nombre_completo }} ({{ vf.rut }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+        </form>
     </div>
 
     <div class="table-responsive" data-tour="vecinos-tabla">
@@ -44,9 +63,10 @@
                     <th>Acciones</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody id="cuerpoTablaVecinos">
                 {% for v in vecinos %}
-                <tr class="{% if v.anonimizado %}opacity-50{% endif %}">
+                <tr class="fila-vecino {% if v.anonimizado %}opacity-50{% endif %}"
+                    data-vecino-id="{{ v.id }}">
                     <td class="fw-bold text-nowrap" style="color: var(--muni-granate);">{{ v.rut }}</td>
                     <td class="fw-semibold">{{ v.nombres }} {{ v.apellidos }}</td>
                     <td>
@@ -107,8 +127,64 @@
                     </td>
                 </tr>
                 {% endfor %}
+                <tr id="filaSinVecinos" style="display: none;">
+                    <td colspan="7" class="text-center py-4 text-muted">
+                        <i class="bi bi-search me-1"></i>No se encontraron vecinos para el filtro seleccionado.
+                    </td>
+                </tr>
             </tbody>
         </table>
     </div>
 </div>
+
+<script>
+    var filtrosServidorVecinos = ("{{ vecino_filtro|escapejs }}".trim().length > 0);
+    var urlBaseVecinos = "{% url 'vecinos_list' %}";
+
+    function filtrarVecinosEnVivo() {
+        var selVec = document.getElementById("filtroVecinoDirectorio");
+        var vecId = selVec ? selVec.value.trim() : "";
+
+        var filas = document.querySelectorAll("#cuerpoTablaVecinos tr.fila-vecino");
+        var visibles = 0;
+
+        filas.forEach(function(fila) {
+            var ok = !vecId || fila.dataset.vecinoId === vecId;
+            fila.style.display = ok ? "" : "none";
+            if (ok) visibles++;
+        });
+
+        var filaVacia = document.getElementById("filaSinVecinos");
+        if (filaVacia) {
+            filaVacia.style.display = (filas.length > 0 && visibles === 0) ? "" : "none";
+        }
+        var contador = document.getElementById("countTablaVecinos");
+        if (contador) {
+            contador.textContent = "Mostrando " + visibles + " vecino(s)";
+        }
+    }
+
+    function limpiarFiltrosVecinos() {
+        if (filtrosServidorVecinos) {
+            window.location.href = urlBaseVecinos;
+            return;
+        }
+        var selVec = document.getElementById("filtroVecinoDirectorio");
+        if (selVec) {
+            var clearBtn = selVec.parentNode ? selVec.parentNode.querySelector(".sgr-ls-clear") : null;
+            if (clearBtn && selVec.value !== "") {
+                clearBtn.click();
+            } else {
+                selVec.value = "";
+                selVec.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+        }
+        filtrarVecinosEnVivo();
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        filtrarVecinosEnVivo();
+    });
+</script>
 {% endblock %}
+

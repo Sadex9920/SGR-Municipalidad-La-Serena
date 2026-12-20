@@ -80,26 +80,71 @@
 </div>
 
 <div class="muni-card animate-fade-up delay-1">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 pb-3 mb-3 border-bottom">
-        <div>
-            <h4 class="fw-bold mb-0" style="color: var(--muni-granate);">
-                <i class="bi bi-diagram-3-fill me-2"></i>Seguimiento de Solicitudes (5 Etapas)
-            </h4>
-            <small class="text-muted">Trazabilidad completa desde la solicitud inicial hasta la evidencia de término y cierre en meta</small>
+    <div class="pb-3 mb-3 border-bottom">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h4 class="fw-bold mb-0" style="color: var(--muni-granate);">
+                    <i class="bi bi-diagram-3-fill me-2"></i>Seguimiento de Solicitudes (5 Etapas)
+                </h4>
+                <small class="text-muted">Trazabilidad completa desde la solicitud inicial hasta la evidencia de término y cierre en meta</small>
+                {% if q_solicitante %}
+                    <div class="mt-1">
+                        <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25">
+                            <i class="bi bi-funnel-fill me-1"></i>Filtrado por solicitante: {{ q_solicitante }}
+                        </span>
+                    </div>
+                {% endif %}
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span id="contadorSeguimiento" class="badge bg-light text-dark border py-2 px-2">
+                    Mostrando {{ actividades|length }} solicitud(es)
+                </span>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="limpiarFiltrosSeguimiento()" title="Limpiar todos los filtros">
+                    <i class="bi bi-x-circle me-1"></i>Limpiar
+                </button>
+            </div>
         </div>
 
-        <form method="get" class="d-flex flex-wrap gap-2" data-tour="seg-filtros">
-            <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" style="width: 230px;" placeholder="Buscar código, vecino o JJVV...">
-            <select name="etapa" class="form-select form-select-sm" style="width: auto;" onchange="this.form.submit()">
-                <option value="">Todas las etapas</option>
-                {% for num, label in etapas_choices %}
-                    <option value="{{ num }}" {% if etapa_filtro == num|stringformat:"s" %}selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-            </select>
-            <button type="submit" class="btn btn-sm btn-outline-secondary"><i class="bi bi-search"></i></button>
-            {% if q or etapa_filtro %}
-                <a href="{% url 'seguimiento_list' %}" class="btn btn-sm btn-outline-danger">Limpiar</a>
-            {% endif %}
+        <form method="get" id="formFiltrosSeguimiento" class="row gx-3 gy-2 align-items-end" data-tour="seg-filtros">
+            <!-- 1. Código -->
+            <div class="col-lg-3 col-md-4">
+                <label class="form-label small fw-bold text-muted mb-1">Código</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white"><i class="bi bi-hash text-muted"></i></span>
+                    <input type="text" name="q" value="{{ q }}" id="filtroCodigoSeguimiento"
+                           class="form-control form-control-sm"
+                           placeholder="Ej: AC-0001"
+                           autocomplete="off"
+                           oninput="filtrarSeguimientoEnVivo()">
+                </div>
+            </div>
+
+            <!-- 2. Etapa / Estado (conservado) -->
+            <div class="col-lg-4 col-md-4">
+                <label class="form-label small fw-bold text-muted mb-1">Estado / Etapa</label>
+                <select name="etapa" id="filtroEtapaSeguimiento" class="form-select form-select-sm" onchange="filtrarSeguimientoEnVivo()">
+                    <option value="">Todas las etapas</option>
+                    {% for num, label in etapas_choices %}
+                        <option value="{{ num }}" {% if etapa_filtro == num|stringformat:"s" %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 3. Funcionario (en vivo) -->
+            <div class="col-lg-5 col-md-4">
+                <label class="form-label small fw-bold text-muted mb-1">Funcionario</label>
+                <select name="funcionario" id="filtroFuncionarioSeguimiento" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar funcionario por nombre o cargo..."
+                        onchange="filtrarSeguimientoEnVivo()">
+                    <option value="">Todos los funcionarios</option>
+                    {% for f in funcionarios_filtro %}
+                        <option value="{{ f.id }}" {% if funcionario_filtro == f.id|stringformat:"s" %}selected{% endif %}>
+                            {{ f.nombre_completo }} ({{ f.cargo.nombre }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
         </form>
     </div>
 
@@ -115,9 +160,13 @@
                     <th>Acción</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody id="cuerpoTablaSeguimiento">
                 {% for act in actividades %}
-                <tr>
+                <tr class="fila-seguimiento"
+                    data-codigo="{{ act.codigo }}"
+                    data-etapa="{{ act.etapa_seguimiento }}"
+                    data-autor-id="{{ act.funcionario_autor_id }}"
+                    data-responsable-id="{{ act.responsable_tubo_id }}">
                     <td>
                         <div class="fw-bold">{{ act.codigo }}</div>
                         <small class="text-muted">{{ act.fecha_actividad|date:"d/m/Y" }}</small>
@@ -173,8 +222,84 @@
                 {% empty %}
                 <tr><td colspan="6" class="text-center py-4 text-muted">No se encontraron solicitudes para seguimiento.</td></tr>
                 {% endfor %}
+                <tr id="filaSinSeguimiento" style="display: none;">
+                    <td colspan="6" class="text-center py-4 text-muted">
+                        <i class="bi bi-search me-1"></i>No se encontraron solicitudes para los filtros seleccionados.
+                    </td>
+                </tr>
             </tbody>
         </table>
     </div>
 </div>
+
+<script>
+    var filtrosServidorSeg = ("{{ q|escapejs }}".trim().length > 0)
+        || ("{{ q_solicitante|escapejs }}".trim().length > 0)
+        || ("{{ etapa_filtro|escapejs }}".trim().length > 0)
+        || ("{{ funcionario_filtro|escapejs }}".trim().length > 0)
+        || ("{{ tipo_sol_filtro|escapejs }}".trim().length > 0);
+    var urlBaseSeg = "{% url 'seguimiento_list' %}";
+
+    function normCodSeg(str) {
+        return (str || "").toString().toLowerCase().replace(/[\.\-\s]/g, "").trim();
+    }
+
+    function filtrarSeguimientoEnVivo() {
+        var inpCod = document.getElementById("filtroCodigoSeguimiento");
+        var selEtapa = document.getElementById("filtroEtapaSeguimiento");
+        var selFunc = document.getElementById("filtroFuncionarioSeguimiento");
+
+        var codTerm = normCodSeg(inpCod ? inpCod.value : "");
+        var etapaVal = selEtapa ? selEtapa.value.trim() : "";
+        var funcVal = selFunc ? selFunc.value.trim() : "";
+
+        var filas = document.querySelectorAll("#cuerpoTablaSeguimiento tr.fila-seguimiento");
+        var visibles = 0;
+
+        filas.forEach(function(fila) {
+            var okCod = !codTerm || normCodSeg(fila.dataset.codigo || "").indexOf(codTerm) > -1;
+            var okEtapa = !etapaVal || fila.dataset.etapa === etapaVal;
+            var okFunc = !funcVal || fila.dataset.autorId === funcVal || fila.dataset.responsableId === funcVal;
+            var ok = okCod && okEtapa && okFunc;
+            fila.style.display = ok ? "" : "none";
+            if (ok) visibles++;
+        });
+
+        var filaVacia = document.getElementById("filaSinSeguimiento");
+        if (filaVacia) {
+            filaVacia.style.display = (filas.length > 0 && visibles === 0) ? "" : "none";
+        }
+        var contador = document.getElementById("contadorSeguimiento");
+        if (contador) {
+            contador.textContent = "Mostrando " + visibles + " solicitud(es)";
+        }
+    }
+
+    function limpiarFiltrosSeguimiento() {
+        if (filtrosServidorSeg) {
+            window.location.href = urlBaseSeg;
+            return;
+        }
+        var inpCod = document.getElementById("filtroCodigoSeguimiento");
+        var selEtapa = document.getElementById("filtroEtapaSeguimiento");
+        var selFunc = document.getElementById("filtroFuncionarioSeguimiento");
+        if (inpCod) inpCod.value = "";
+        if (selEtapa) selEtapa.value = "";
+        if (selFunc) {
+            var clearBtn = selFunc.parentNode ? selFunc.parentNode.querySelector(".sgr-ls-clear") : null;
+            if (clearBtn && selFunc.value !== "") {
+                clearBtn.click();
+            } else {
+                selFunc.value = "";
+                selFunc.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+        }
+        filtrarSeguimientoEnVivo();
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        filtrarSeguimientoEnVivo();
+    });
+</script>
 {% endblock %}
+

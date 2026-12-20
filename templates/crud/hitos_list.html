@@ -21,19 +21,47 @@
 
 <div class="muni-card animate-fade-up delay-1">
     <div class="sgr-tour-wrap mb-3 pb-3 border-bottom" data-tour="hitos-buscador">
-    <div class="row g-2 align-items-center">
-        <div class="col-md-8">
-            <div class="input-group">
-                <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-                <input type="text" id="buscadorHitos" class="form-control" placeholder="Buscar por código (HT-0001), nombre, territorio o responsable..." oninput="filtrarTablaHitos()">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <span class="small fw-bold text-muted"><i class="bi bi-funnel-fill me-1" style="color: var(--muni-crimson);"></i>Filtros de Hitos Programados</span>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-light text-dark border py-2 px-2" id="contadorHitos">
+                    Mostrando {{ hitos|length }} hito(s)
+                </span>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="limpiarFiltrosHitos()" title="Limpiar filtros">
+                    <i class="bi bi-x-circle me-1"></i>Limpiar
+                </button>
             </div>
         </div>
-        <div class="col-md-4 text-end">
-            <span class="badge bg-light text-dark border" id="contadorHitos">
-                Mostrando {{ hitos|length }} hito(s)
-            </span>
-        </div>
-    </div>
+        <form method="get" id="formFiltrosHitos" class="row gx-3 gy-2 align-items-end">
+            <!-- 1. Código -->
+            <div class="col-md-5">
+                <label class="form-label small fw-bold text-muted mb-1">Código</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white"><i class="bi bi-hash text-muted"></i></span>
+                    <input type="text" name="q" value="{{ q }}" id="buscadorHitos"
+                           class="form-control form-control-sm"
+                           placeholder="Ej: HT-0001"
+                           autocomplete="off"
+                           oninput="filtrarTablaHitos()">
+                </div>
+            </div>
+
+            <!-- 2. Funcionario Responsable (en vivo) -->
+            <div class="col-md-7">
+                <label class="form-label small fw-bold text-muted mb-1">Funcionario</label>
+                <select name="funcionario" id="filtroFuncionarioHitos" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar funcionario por nombre o cargo..."
+                        onchange="filtrarTablaHitos()">
+                    <option value="">Todos los funcionarios</option>
+                    {% for f in funcionarios_filtro %}
+                        <option value="{{ f.id }}" {% if funcionario_filtro == f.id|stringformat:"s" %}selected{% endif %}>
+                            {{ f.nombre_completo }} ({{ f.cargo.nombre }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+        </form>
     </div>
 
     <div class="table-responsive" data-tour="hitos-tabla">
@@ -52,7 +80,9 @@
             </thead>
             <tbody id="cuerpoTablaHitos">
                 {% for h in hitos %}
-                    <tr class="fila-hito">
+                    <tr class="fila-hito"
+                        data-codigo="{{ h.codigo }}"
+                        data-responsables="{% for resp in h.responsables.all %}{{ resp.id }},{% endfor %}">
                         <td class="fw-bold">{{ h.codigo }}</td>
                         <td>
                             <div class="fw-semibold">{{ h.nombre }}</div>
@@ -94,30 +124,75 @@
                         </td>
                     </tr>
                 {% endfor %}
+                <tr id="filaSinHitos" style="display: none;">
+                    <td colspan="{% if request.user.is_superuser or request.user.funcionario.es_admin %}8{% else %}7{% endif %}" class="text-center text-muted py-4">
+                        <i class="bi bi-search me-1"></i>No se encontraron hitos para los filtros seleccionados.
+                    </td>
+                </tr>
             </tbody>
         </table>
     </div>
 </div>
 
 <script>
+    var filtrosServidorHitos = ("{{ q|escapejs }}".trim().length > 0)
+        || ("{{ funcionario_filtro|escapejs }}".trim().length > 0);
+    var urlBaseHitos = "{% url 'hitos_list' %}";
+
+    function normCodHito(str) {
+        return (str || "").toString().toLowerCase().replace(/[\.\-\s]/g, "").trim();
+    }
+
     function filtrarTablaHitos() {
-        var filtro = document.getElementById("buscadorHitos").value.toLowerCase().trim();
+        var inpCod = document.getElementById("buscadorHitos");
+        var selFunc = document.getElementById("filtroFuncionarioHitos");
+        var codTerm = normCodHito(inpCod ? inpCod.value : "");
+        var funcId = selFunc ? selFunc.value.trim() : "";
+
         var filas = document.querySelectorAll("#cuerpoTablaHitos tr.fila-hito");
         var visibles = 0;
 
         filas.forEach(function(fila) {
-            if (fila.textContent.toLowerCase().indexOf(filtro) > -1) {
-                fila.style.display = "";
-                visibles++;
-            } else {
-                fila.style.display = "none";
-            }
+            var okCod = !codTerm || normCodHito(fila.dataset.codigo || "").indexOf(codTerm) > -1;
+            var resps = (fila.dataset.responsables || "").split(",").filter(Boolean);
+            var okFunc = !funcId || resps.indexOf(funcId) > -1;
+            var ok = okCod && okFunc;
+            fila.style.display = ok ? "" : "none";
+            if (ok) visibles++;
         });
 
+        var filaVacia = document.getElementById("filaSinHitos");
+        if (filaVacia) {
+            filaVacia.style.display = (filas.length > 0 && visibles === 0) ? "" : "none";
+        }
         var contador = document.getElementById("contadorHitos");
         if (contador) {
             contador.textContent = "Mostrando " + visibles + " hito(s)";
         }
     }
+
+    function limpiarFiltrosHitos() {
+        if (filtrosServidorHitos) {
+            window.location.href = urlBaseHitos;
+            return;
+        }
+        var inpCod = document.getElementById("buscadorHitos");
+        var selFunc = document.getElementById("filtroFuncionarioHitos");
+        if (inpCod) inpCod.value = "";
+        if (selFunc) {
+            var clearBtn = selFunc.parentNode ? selFunc.parentNode.querySelector(".sgr-ls-clear") : null;
+            if (clearBtn && selFunc.value !== "") {
+                clearBtn.click();
+            } else {
+                selFunc.value = "";
+                selFunc.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+        }
+        filtrarTablaHitos();
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        filtrarTablaHitos();
+    });
 </script>
 {% endblock %}

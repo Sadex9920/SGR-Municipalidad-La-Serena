@@ -78,41 +78,40 @@
 <!-- ==================== PANEL DE FILTROS COMPARTIDO (LISTA Y KANBAN) ==================== -->
 <div class="muni-card mb-4 animate-fade-up delay-1">
     <div class="sgr-tour-wrap" data-tour="tubo-buscador">
-        <form method="get" action="{% url 'tubo_compromisos' %}" id="formFiltrosTubo" class="row g-2 align-items-center">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <span class="small fw-bold text-muted"><i class="bi bi-funnel-fill me-1" style="color: var(--muni-crimson);"></i>Filtros del Tubo de Compromisos</span>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-light text-dark border py-2 px-2" id="contadorResultados">
+                    Mostrando {{ compromisos|length }} registro(s)
+                </span>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="limpiarFiltrosTubo()" title="Limpiar todos los filtros">
+                    <i class="bi bi-x-circle me-1"></i>Limpiar
+                </button>
+            </div>
+        </div>
+        <form method="get" action="{% url 'tubo_compromisos' %}" id="formFiltrosTubo" class="row gx-3 gy-2 align-items-end">
             <input type="hidden" name="vista" id="inputVistaFiltros" class="sgr-input-vista-actual" value="{{ vista_actual }}">
 
-            <div class="col-lg-5 col-md-12">
-                <div class="input-group">
-                    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+            <!-- 1. Código -->
+            <div class="col-lg-2 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Código</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white"><i class="bi bi-hash text-muted"></i></span>
                     <input type="text"
                            id="buscadorTubo"
                            name="q"
                            value="{{ q }}"
-                           class="form-control border-start-0"
-                           placeholder="Buscar por código (AC-0001), funcionario, RUT o vecino..."
+                           class="form-control form-control-sm"
+                           placeholder="Ej: AC-0001"
+                           autocomplete="off"
                            oninput="programarFiltroTubo()">
-                    <button type="button" class="btn btn-outline-secondary" onclick="limpiarFiltrosTubo()" title="Limpiar todos los filtros">
-                        Limpiar
-                    </button>
                 </div>
             </div>
 
+            <!-- 2. Estado -->
             <div class="col-lg-3 col-md-6">
-                <select name="responsable"
-                        id="filtroResponsableTubo"
-                        class="form-select"
-                        data-sgr-live-select="true"
-                        data-placeholder="Buscar funcionario encargado..."
-                        onchange="filtrarEnVivo()">
-                    <option value="">Todos los funcionarios</option>
-                    {% for f in funcionarios_tubo %}
-                        <option value="{{ f.id }}" {% if responsable_filtro == f.id|stringformat:"s" %}selected{% endif %}>{{ f.nombre_completo }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-
-            <div class="col-lg-2 col-md-4">
-                <select name="estado" id="filtroEstadoTubo" class="form-select" onchange="filtrarEnVivo()">
+                <label class="form-label small fw-bold text-muted mb-1">Estado del Compromiso</label>
+                <select name="estado" id="filtroEstadoTubo" class="form-select form-select-sm" onchange="filtrarEnVivo()">
                     <option value="">Todos los estados</option>
                     {% for cod, nombre in estados_tubo %}
                         <option value="{{ cod }}" {% if estado_filtro == cod %}selected{% endif %}>{{ nombre }}</option>
@@ -120,10 +119,39 @@
                 </select>
             </div>
 
-            <div class="col-lg-2 col-md-2 text-lg-end">
-                <span class="badge bg-light text-dark border py-2 px-2 w-100 text-truncate" id="contadorResultados">
-                    Mostrando {{ compromisos|length }} registro(s)
-                </span>
+            <!-- 3. Funcionario (en vivo) -->
+            <div class="col-lg-3 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Funcionario</label>
+                <select name="responsable"
+                        id="filtroResponsableTubo"
+                        class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar funcionario por nombre o cargo..."
+                        onchange="filtrarEnVivo()">
+                    <option value="">Todos los funcionarios</option>
+                    {% for f in funcionarios_tubo %}
+                        <option value="{{ f.id }}" {% if responsable_filtro == f.id|stringformat:"s" %}selected{% endif %}>{{ f.nombre_completo }} ({{ f.cargo.nombre }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 4. Vecino (en vivo) -->
+            <div class="col-lg-4 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Vecino</label>
+                <select name="vecino"
+                        id="filtroVecinoTubo"
+                        class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar vecino por nombre o RUT..."
+                        onchange="filtrarEnVivo()">
+                    <option value="">Todos los vecinos</option>
+                    {% for v in vecinos_tubo %}
+                        <option value="{{ v.id }}"
+                                data-rut="{{ v.rut }}"
+                                data-nombre="{{ v.nombre_completo }}"
+                                {% if vecino_filtro == v.id|stringformat:"s" %}selected{% endif %}>{{ v.nombre_completo }} ({{ v.rut }})</option>
+                    {% endfor %}
+                </select>
             </div>
         </form>
     </div>
@@ -150,6 +178,9 @@
                         data-codigo="{{ c.codigo }}"
                         data-responsable-id="{{ c.responsable_tubo_id }}"
                         data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                        data-vecino-id="{{ c.vecino_solicitante_id|default:'' }}"
+                        data-solicitante-rut="{{ c.solicitante_rut }}"
+                        data-solicitante-nombre="{{ c.solicitante_nombre }}"
                         data-estado="{{ c.estado_tubo }}">
                         <td class="fw-bold">
                             <div>{{ c.codigo }}</div>
@@ -366,8 +397,12 @@
                 {% for c in kanban_pendientes %}
                 <article class="sgr-kanban-card sgr-card-pendiente"
                          data-codigo="{{ c.codigo }}"
+                         data-codigo="{{ c.codigo }}"
                          data-responsable-id="{{ c.responsable_tubo_id }}"
                          data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                         data-vecino-id="{{ c.vecino_solicitante_id|default:'' }}"
+                         data-solicitante-rut="{{ c.solicitante_rut }}"
+                         data-solicitante-nombre="{{ c.solicitante_nombre }}"
                          data-estado="{{ c.estado_tubo }}"
                          data-search="{{ c.codigo }} {{ c.tipo_actividad }} {{ c.descripcion }} {{ c.solicitante_nombre }} {{ c.solicitante_rut }} {{ c.territorio.nombre }} {{ c.area_apoyo }} {{ c.responsable_tubo.nombre_completo }}">
                     <div class="sgr-kcard-top">
@@ -435,8 +470,12 @@
                 {% for c in kanban_en_proceso %}
                 <article class="sgr-kanban-card sgr-card-proceso"
                          data-codigo="{{ c.codigo }}"
+                         data-codigo="{{ c.codigo }}"
                          data-responsable-id="{{ c.responsable_tubo_id }}"
                          data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                         data-vecino-id="{{ c.vecino_solicitante_id|default:'' }}"
+                         data-solicitante-rut="{{ c.solicitante_rut }}"
+                         data-solicitante-nombre="{{ c.solicitante_nombre }}"
                          data-estado="{{ c.estado_tubo }}"
                          data-search="{{ c.codigo }} {{ c.tipo_actividad }} {{ c.descripcion }} {{ c.solicitante_nombre }} {{ c.solicitante_rut }} {{ c.territorio.nombre }} {{ c.area_apoyo }} {{ c.responsable_tubo.nombre_completo }}">
                     <div class="sgr-kcard-top">
@@ -510,8 +549,12 @@
                 {% for c in kanban_realizados %}
                 <article class="sgr-kanban-card sgr-card-realizado"
                          data-codigo="{{ c.codigo }}"
+                         data-codigo="{{ c.codigo }}"
                          data-responsable-id="{{ c.responsable_tubo_id }}"
                          data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                         data-vecino-id="{{ c.vecino_solicitante_id|default:'' }}"
+                         data-solicitante-rut="{{ c.solicitante_rut }}"
+                         data-solicitante-nombre="{{ c.solicitante_nombre }}"
                          data-estado="{{ c.estado_tubo }}"
                          data-search="{{ c.codigo }} {{ c.tipo_actividad }} {{ c.descripcion }} {{ c.solicitante_nombre }} {{ c.solicitante_rut }} {{ c.territorio.nombre }} {{ c.area_apoyo }} {{ c.responsable_tubo.nombre_completo }}">
                     <div class="sgr-kcard-top">
@@ -570,8 +613,12 @@
                 {% for c in kanban_vencidos %}
                 <article class="sgr-kanban-card sgr-card-vencido"
                          data-codigo="{{ c.codigo }}"
+                         data-codigo="{{ c.codigo }}"
                          data-responsable-id="{{ c.responsable_tubo_id }}"
                          data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                         data-vecino-id="{{ c.vecino_solicitante_id|default:'' }}"
+                         data-solicitante-rut="{{ c.solicitante_rut }}"
+                         data-solicitante-nombre="{{ c.solicitante_nombre }}"
                          data-estado="{{ c.estado_tubo }}"
                          data-search="{{ c.codigo }} {{ c.tipo_actividad }} {{ c.descripcion }} {{ c.solicitante_nombre }} {{ c.solicitante_rut }} {{ c.territorio.nombre }} {{ c.area_apoyo }} {{ c.responsable_tubo.nombre_completo }}">
                     <div class="sgr-kcard-top">
@@ -634,8 +681,12 @@
             <div class="col-md-4 col-lg-3">
                 <article class="sgr-kanban-card sgr-card-neutral mb-0"
                          data-codigo="{{ c.codigo }}"
+                         data-codigo="{{ c.codigo }}"
                          data-responsable-id="{{ c.responsable_tubo_id }}"
                          data-responsable-nombre="{{ c.responsable_tubo.nombre_completo }}"
+                         data-vecino-id="{{ c.vecino_solicitante_id|default:'' }}"
+                         data-solicitante-rut="{{ c.solicitante_rut }}"
+                         data-solicitante-nombre="{{ c.solicitante_nombre }}"
                          data-estado="{{ c.estado_tubo }}"
                          data-search="{{ c.codigo }} {{ c.tipo_actividad }} {{ c.descripcion }} {{ c.solicitante_nombre }} {{ c.solicitante_rut }} {{ c.territorio.nombre }} {{ c.area_apoyo }} {{ c.responsable_tubo.nombre_completo }}">
                     <div class="sgr-kcard-top">
@@ -671,6 +722,7 @@
                 <input type="hidden" name="filtro_q" id="modalKanbanFiltroQ" value="">
                 <input type="hidden" name="filtro_responsable" id="modalKanbanFiltroResp" value="">
                 <input type="hidden" name="filtro_estado" id="modalKanbanFiltroEst" value="">
+                <input type="hidden" name="filtro_vecino" id="modalKanbanFiltroVecino" value="">
                 <input type="hidden" name="nuevo_estado" id="modalKanbanNuevoEstado" value="">
 
                 <div class="modal-body p-4">
@@ -720,7 +772,8 @@
     var vistaActualTubo = "{{ vista_actual|escapejs }}" === "kanban" ? "kanban" : "lista";
     var filtrosServidorActivos = ("{{ q|escapejs }}".trim().length > 0)
         || ("{{ responsable_filtro|escapejs }}".trim().length > 0)
-        || ("{{ estado_filtro|escapejs }}".trim().length > 0);
+        || ("{{ estado_filtro|escapejs }}".trim().length > 0)
+        || ("{{ vecino_filtro|escapejs }}".trim().length > 0);
     var urlBaseTubo = "{% url 'tubo_compromisos' %}";
 
     function cambiarVistaTubo(nuevaVista, opciones) {
@@ -771,25 +824,41 @@
         timerBusqueda = setTimeout(filtrarEnVivo, 150);
     }
 
+    function coincideVecinoTubo(dataset, vecId, vecRutNorm, vecNomNorm) {
+        if (!vecId) return true;
+        var itemVecId = (dataset.vecinoId || '').trim();
+        var itemRut = normalizarTexto(dataset.solicitanteRut || '');
+        var itemNom = normalizarTexto(dataset.solicitanteNombre || '');
+        return (itemVecId && itemVecId === vecId)
+            || (vecRutNorm && itemRut && itemRut === vecRutNorm)
+            || (vecNomNorm && itemNom && itemNom === vecNomNorm);
+    }
+
     function filtrarEnVivo() {
         var input = document.getElementById("buscadorTubo");
         var selResp = document.getElementById("filtroResponsableTubo");
         var selEst = document.getElementById("filtroEstadoTubo");
+        var selVec = document.getElementById("filtroVecinoTubo");
 
-        var filtroTxt = normalizarTexto(input ? input.value : "");
+        var filtroCod = normalizarTexto(input ? input.value : "");
         var respId = selResp ? selResp.value.trim() : "";
         var estadoVal = selEst ? selEst.value.trim() : "";
+        var vecId = selVec ? selVec.value.trim() : "";
+        var vecOpt = (selVec && selVec.selectedIndex >= 0) ? selVec.options[selVec.selectedIndex] : null;
+        var vecRutNorm = (vecId && vecOpt) ? normalizarTexto(vecOpt.dataset.rut || "") : "";
+        var vecNomNorm = (vecId && vecOpt) ? normalizarTexto(vecOpt.dataset.nombre || "") : "";
 
-        // 1. Filtrar Vista Lista
+        // 1. Filtrar Vista Lista (4 filtros exclusivos: Código, Estado, Funcionario, Vecino)
         var filas = document.querySelectorAll("#cuerpoTablaTubo tr.fila-dato");
         var filaVacia = document.getElementById("filaSinResultados");
         var visiblesLista = 0;
 
         filas.forEach(function (fila) {
-            var okTxt = !filtroTxt || normalizarTexto(fila.textContent).indexOf(filtroTxt) > -1;
+            var okCod = !filtroCod || normalizarTexto(fila.dataset.codigo || "").indexOf(filtroCod) > -1;
             var okResp = !respId || fila.dataset.responsableId === respId;
             var okEst = !estadoVal || fila.dataset.estado === estadoVal;
-            var ok = okTxt && okResp && okEst;
+            var okVec = coincideVecinoTubo(fila.dataset, vecId, vecRutNorm, vecNomNorm);
+            var ok = okCod && okResp && okEst && okVec;
             fila.style.display = ok ? "" : "none";
             if (ok) visiblesLista++;
         });
@@ -804,12 +873,12 @@
         var visiblesKanban = 0;
 
         cards.forEach(function (card) {
-            var textoCard = card.dataset.search || card.textContent;
-            var okTxt = !filtroTxt || normalizarTexto(textoCard).indexOf(filtroTxt) > -1;
+            var okCod = !filtroCod || normalizarTexto(card.dataset.codigo || "").indexOf(filtroCod) > -1;
             var okResp = !respId || card.dataset.responsableId === respId;
             var est = card.dataset.estado || "";
             var okEst = !estadoVal || est === estadoVal;
-            var ok = okTxt && okResp && okEst;
+            var okVec = coincideVecinoTubo(card.dataset, vecId, vecRutNorm, vecNomNorm);
+            var ok = okCod && okResp && okEst && okVec;
 
             var colWrap = card.closest('.col-md-4');
             if (colWrap) {
@@ -875,6 +944,17 @@
         }
     }
 
+    function resetLiveSelectTubo(sel) {
+        if (!sel) return;
+        var clearBtn = sel.parentNode ? sel.parentNode.querySelector('.sgr-ls-clear') : null;
+        if (clearBtn && sel.value !== '') {
+            clearBtn.click();
+        } else {
+            sel.value = "";
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+
     function limpiarFiltrosTubo() {
         if (filtrosServidorActivos) {
             window.location.href = vistaActualTubo === 'kanban'
@@ -885,17 +965,11 @@
         var input = document.getElementById("buscadorTubo");
         var selResp = document.getElementById("filtroResponsableTubo");
         var selEst = document.getElementById("filtroEstadoTubo");
+        var selVec = document.getElementById("filtroVecinoTubo");
         if (input) input.value = "";
         if (selEst) selEst.value = "";
-        if (selResp) {
-            selResp.value = "";
-            var clearBtn = selResp.parentNode ? selResp.parentNode.querySelector('.sgr-ls-clear') : null;
-            if (clearBtn) {
-                clearBtn.click();
-            } else {
-                selResp.dispatchEvent(new Event('change', { bubbles: true }));
-            }
-        }
+        resetLiveSelectTubo(selResp);
+        resetLiveSelectTubo(selVec);
         filtrarEnVivo();
     }
 
@@ -903,9 +977,12 @@
         var qEl = document.getElementById('buscadorTubo');
         var rEl = document.getElementById('filtroResponsableTubo');
         var eEl = document.getElementById('filtroEstadoTubo');
+        var vEl = document.getElementById('filtroVecinoTubo');
         document.getElementById('modalKanbanFiltroQ').value = qEl ? qEl.value.trim() : '';
         document.getElementById('modalKanbanFiltroResp').value = rEl ? rEl.value.trim() : '';
         document.getElementById('modalKanbanFiltroEst').value = eEl ? eEl.value.trim() : '';
+        var modalVec = document.getElementById('modalKanbanFiltroVecino');
+        if (modalVec) modalVec.value = vEl ? vEl.value.trim() : '';
     }
 
     function abrirModalKanbanEstado(actionUrl, codigo, nuevoEstado, tituloAccion) {
@@ -976,3 +1053,4 @@
     });
 </script>
 {% endblock %}
+

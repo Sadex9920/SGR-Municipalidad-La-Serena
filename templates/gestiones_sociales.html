@@ -44,18 +44,67 @@
 </div>
 
 <div class="muni-card animate-fade-up delay-1" data-tour="social-tabla">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
-        <h6 class="fw-bold mb-0" style="color: var(--muni-granate);">
-            <i class="bi bi-folder2-open me-2"></i>Listado de Casos Sociales
-        </h6>
-        <div class="d-flex align-items-center gap-2">
-            <span id="countTablaSocial" class="badge bg-light text-muted border small"></span>
-            <div class="input-group input-group-sm sgr-live-filter-group">
-                <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-                <input type="text" class="form-control" placeholder="Buscar código, RUT, vecino o requerimiento..."
-                       data-sgr-live-table="#tablaGestionesSociales" data-sgr-live-count="#countTablaSocial">
+    <div class="mb-3 pb-3 border-bottom">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h6 class="fw-bold mb-0" style="color: var(--muni-granate);">
+                <i class="bi bi-folder2-open me-2"></i>Listado de Casos Sociales
+            </h6>
+            <div class="d-flex align-items-center gap-2">
+                <span id="countTablaSocial" class="badge bg-light text-dark border py-2 px-2">
+                    Mostrando {{ gestiones|length }} caso(s)
+                </span>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="limpiarFiltrosSocial()" title="Limpiar filtros">
+                    <i class="bi bi-x-circle me-1"></i>Limpiar
+                </button>
             </div>
         </div>
+
+        <form method="get" id="formFiltrosSocial" class="row gx-3 gy-2 align-items-end">
+            <!-- 1. Código -->
+            <div class="col-lg-3 col-md-4">
+                <label class="form-label small fw-bold text-muted mb-1">Código</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white"><i class="bi bi-hash text-muted"></i></span>
+                    <input type="text" name="q" value="{{ q }}" id="filtroCodigoSocial"
+                           class="form-control form-control-sm"
+                           placeholder="Ej: GS-0001"
+                           autocomplete="off"
+                           oninput="filtrarSocialEnVivo()">
+                </div>
+            </div>
+
+            <!-- 2. Funcionario (en vivo) -->
+            <div class="col-lg-4 col-md-4">
+                <label class="form-label small fw-bold text-muted mb-1">Funcionario</label>
+                <select name="funcionario" id="filtroFuncionarioSocial" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar funcionario por nombre o cargo..."
+                        onchange="filtrarSocialEnVivo()">
+                    <option value="">Todos los funcionarios</option>
+                    {% for f in funcionarios_filtro %}
+                        <option value="{{ f.id }}" {% if funcionario_filtro == f.id|stringformat:"s" %}selected{% endif %}>
+                            {{ f.nombre_completo }} ({{ f.cargo.nombre }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 3. Vecino (en vivo) -->
+            <div class="col-lg-5 col-md-4">
+                <label class="form-label small fw-bold text-muted mb-1">Vecino</label>
+                <select name="vecino" id="filtroVecinoSocial" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar vecino por nombre o RUT..."
+                        onchange="filtrarSocialEnVivo()">
+                    <option value="">Todos los vecinos</option>
+                    {% for v in vecinos %}
+                        <option value="{{ v.id }}" {% if vecino_filtro == v.id|stringformat:"s" %}selected{% endif %}>
+                            {{ v.nombre_completo }} ({{ v.rut }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+        </form>
     </div>
 
     <div class="table-responsive">
@@ -70,9 +119,12 @@
                     <th>Estado / Gestión</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody id="cuerpoTablaSocial">
                 {% for g in gestiones %}
-                    <tr>
+                    <tr class="fila-social"
+                        data-codigo="{{ g.codigo }}"
+                        data-funcionario-id="{{ g.asistente_social_id }}"
+                        data-vecino-id="{{ g.vecino_id }}">
                         <td class="fw-bold text-nowrap">
                             <div>{{ g.codigo }}</div>
                             <small class="text-muted fw-normal">{{ g.fecha_ingreso|date:"d/m/Y" }}</small>
@@ -247,6 +299,11 @@
                 {% empty %}
                     <tr><td colspan="6" class="text-center text-muted py-4">No hay gestiones sociales registradas.</td></tr>
                 {% endfor %}
+                <tr id="filaSinSocial" style="display: none;">
+                    <td colspan="6" class="text-center text-muted py-4">
+                        <i class="bi bi-search me-1"></i>No se encontraron gestiones sociales para los filtros seleccionados.
+                    </td>
+                </tr>
             </tbody>
         </table>
     </div>
@@ -323,9 +380,78 @@
         if (form) sincronizarFormularioSocial(form);
     });
 
+    var filtrosServidorSocial = ("{{ q|escapejs }}".trim().length > 0)
+        || ("{{ funcionario_filtro|escapejs }}".trim().length > 0)
+        || ("{{ vecino_filtro|escapejs }}".trim().length > 0);
+    var urlBaseSocial = "{% url 'gestiones_sociales' %}";
+
+    function normCodSocial(str) {
+        return (str || '').toString().toLowerCase().replace(/[\.\-\s]/g, '').trim();
+    }
+
+    function filtrarSocialEnVivo() {
+        var inpCod = document.getElementById('filtroCodigoSocial');
+        var selFunc = document.getElementById('filtroFuncionarioSocial');
+        var selVec = document.getElementById('filtroVecinoSocial');
+
+        var codTerm = normCodSocial(inpCod ? inpCod.value : '');
+        var funcVal = selFunc ? selFunc.value.trim() : '';
+        var vecVal = selVec ? selVec.value.trim() : '';
+
+        var filas = document.querySelectorAll('#cuerpoTablaSocial tr.fila-social');
+        var visibles = 0;
+
+        filas.forEach(function(fila) {
+            var okCod = !codTerm || normCodSocial(fila.dataset.codigo).indexOf(codTerm) !== -1;
+            var okFunc = !funcVal || fila.dataset.funcionarioId === funcVal;
+            var okVec = !vecVal || fila.dataset.vecinoId === vecVal;
+            var ok = okCod && okFunc && okVec;
+            fila.style.display = ok ? '' : 'none';
+            if (ok) visibles++;
+        });
+
+        var filaVacia = document.getElementById('filaSinSocial');
+        if (filaVacia) {
+            filaVacia.style.display = (filas.length > 0 && visibles === 0) ? '' : 'none';
+        }
+        var countBadge = document.getElementById('countTablaSocial');
+        if (countBadge) {
+            countBadge.textContent = 'Mostrando ' + visibles + ' caso(s)';
+        }
+    }
+    window.filtrarSocialEnVivo = filtrarSocialEnVivo;
+
+    function resetLiveSelectSocial(sel) {
+        if (!sel) return;
+        var clearBtn = sel.parentNode ? sel.parentNode.querySelector('.sgr-ls-clear') : null;
+        if (clearBtn && sel.value !== '') {
+            clearBtn.click();
+        } else {
+            sel.value = '';
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+
+    function limpiarFiltrosSocial() {
+        if (filtrosServidorSocial) {
+            window.location.href = urlBaseSocial;
+            return;
+        }
+        var inpCod = document.getElementById('filtroCodigoSocial');
+        var selFunc = document.getElementById('filtroFuncionarioSocial');
+        var selVec = document.getElementById('filtroVecinoSocial');
+        if (inpCod) inpCod.value = '';
+        resetLiveSelectSocial(selFunc);
+        resetLiveSelectSocial(selVec);
+        filtrarSocialEnVivo();
+    }
+    window.limpiarFiltrosSocial = limpiarFiltrosSocial;
+
     document.addEventListener('DOMContentLoaded', function() {
         document.querySelectorAll('.sgr-form-etapa-social').forEach(sincronizarFormularioSocial);
+        filtrarSocialEnVivo();
     });
 })();
 </script>
 {% endblock %}
+

@@ -1,4 +1,6 @@
 import csv
+import re
+import unicodedata
 import json
 import mimetypes
 import uuid
@@ -1062,11 +1064,19 @@ def dashboard_vencidos_view(request):
 @roles_requeridos('ADMIN')
 def funcionarios_list_view(request):
     q = request.GET.get('q', '').strip()
+    funcionario_filtro = request.GET.get('funcionario', '').strip()
     delegacion_id = request.GET.get('delegacion', '').strip()
     estado_filtro = request.GET.get('estado', '').strip()
 
-    funcionarios = Funcionario.objects.filter(user__is_superuser=False).select_related('user', 'cargo', 'delegacion').prefetch_related('roles').order_by('nombres', 'apellidos')
+    funcionarios_todos = Funcionario.objects.filter(
+        user__is_superuser=False
+    ).select_related('user', 'cargo', 'delegacion').prefetch_related('roles').order_by('nombres', 'apellidos')
 
+    funcionarios = funcionarios_todos
+    if funcionario_filtro.isdigit():
+        funcionarios = funcionarios.filter(id=int(funcionario_filtro))
+    else:
+        funcionario_filtro = ''
     if q:
         funcionarios = funcionarios.filter(
             Q(nombres__icontains=q) |
@@ -1082,9 +1092,11 @@ def funcionarios_list_view(request):
 
     return render(request, 'crud/funcionarios_list.html', {
         'funcionarios': funcionarios,
+        'funcionarios_filtro': funcionarios_todos,
         'delegaciones': Delegacion.objects.filter(activa=True).order_by('nombre'),
         'estados_cuenta': Funcionario.ESTADOS_CUENTA,
         'q': q,
+        'funcionario_filtro': funcionario_filtro,
         'delegacion_filtro': delegacion_id,
         'estado_filtro': estado_filtro,
     })
@@ -1265,14 +1277,15 @@ def seguimiento_list_view(request):
     es_solo_funcionario = bool(func_actual and func_actual.es_solo_funcionario)
     puede_filtrar_delegacion = bool(es_admin or es_verificador)
 
-    q = request.GET.get('q', '').strip()
+    q = (request.GET.get('q') or request.GET.get('codigo') or '').strip()
     etapa_filtro = request.GET.get('etapa', '').strip()
+    funcionario_filtro = request.GET.get('funcionario', '').strip()
     tipo_sol_filtro = request.GET.get('tipo_solicitante', '').strip()
     delegacion_filtro = request.GET.get('delegacion', '').strip()
 
     qs_base = Actividad.objects.select_related(
-        'funcionario_autor', 'funcionario_autor__delegacion',
-        'responsable_tubo', 'territorio', 'territorio__delegacion',
+        'funcionario_autor', 'funcionario_autor__delegacion', 'funcionario_autor__cargo',
+        'responsable_tubo', 'responsable_tubo__cargo', 'territorio', 'territorio__delegacion',
         'meta_asignada__meta', 'vecino_solicitante', 'junta_solicitante'
     ).prefetch_related('evidencias').order_by('-id')
 
@@ -1304,19 +1317,36 @@ def seguimiento_list_view(request):
     actividades = qs_base
     if etapa_filtro.isdigit():
         actividades = actividades.filter(etapa_seguimiento=int(etapa_filtro))
+    else:
+        etapa_filtro = ''
+    if funcionario_filtro.isdigit():
+        actividades = actividades.filter(
+            Q(funcionario_autor_id=int(funcionario_filtro)) |
+            Q(responsable_tubo_id=int(funcionario_filtro))
+        )
+    else:
+        funcionario_filtro = ''
     if tipo_sol_filtro:
         actividades = actividades.filter(tipo_solicitante=tipo_sol_filtro)
     if q:
-        actividades = actividades.filter(
-            Q(codigo__icontains=q) |
-            Q(tipo_actividad__icontains=q) |
-            Q(descripcion__icontains=q) |
-            Q(solicitante_nombre__icontains=q) |
-            Q(solicitante_rut__icontains=q) |
-            Q(junta_solicitante__nombre__icontains=q) |
-            Q(entidad_reparacion__icontains=q) |
-            Q(territorio__nombre__icontains=q)
-        )
+        if tipo_sol_filtro:
+            # Enlace directo desde Vecinos o Juntas de Vecinos ("Solicitudes")
+            actividades = actividades.filter(
+                Q(codigo__icontains=q) |
+                Q(solicitante_nombre__icontains=q) |
+                Q(solicitante_rut__icontains=q) |
+                Q(junta_solicitante__nombre__icontains=q)
+            )
+        else:
+            actividades = actividades.filter(codigo__icontains=q)
+
+    funcionarios_filtro = Funcionario.objects.filter(
+        user__is_superuser=False
+    ).select_related('cargo').order_by('nombres', 'apellidos')
+    if es_solo_funcionario and func_actual:
+        funcionarios_filtro = funcionarios_filtro.filter(id=func_actual.id)
+    elif es_delegado and func_actual:
+        funcionarios_filtro = funcionarios_filtro.filter(delegacion=func_actual.delegacion)
 
     return render(request, 'seguimiento_list.html', {
         'actividades': actividades,
@@ -1325,9 +1355,12 @@ def seguimiento_list_view(request):
         'etapas_choices': Actividad.ETAPAS_SEGUIMIENTO,
         'tipos_solicitante': Actividad.TIPOS_SOLICITANTE,
         'delegaciones': Delegacion.objects.filter(activa=True).order_by('nombre'),
+        'funcionarios_filtro': funcionarios_filtro,
         'puede_filtrar_delegacion': puede_filtrar_delegacion,
-        'q': q,
+        'q': '' if tipo_sol_filtro else q,
+        'q_solicitante': q if tipo_sol_filtro else '',
         'etapa_filtro': etapa_filtro,
+        'funcionario_filtro': funcionario_filtro,
         'tipo_sol_filtro': tipo_sol_filtro,
         'delegacion_filtro': delegacion_filtro,
     })
@@ -1672,12 +1705,15 @@ def _redirect_tubo_preservando_vista(request, vista_default=''):
     q_val = (request.POST.get('filtro_q') or '').strip()
     resp_val = (request.POST.get('filtro_responsable') or '').strip()
     est_val = (request.POST.get('filtro_estado') or '').strip()
+    vec_val = (request.POST.get('filtro_vecino') or '').strip()
     if q_val:
         params['q'] = q_val
     if resp_val:
         params['responsable'] = resp_val
     if est_val:
         params['estado'] = est_val
+    if vec_val:
+        params['vecino'] = vec_val
     url = reverse_lazy('tubo_compromisos')
     if params:
         return redirect(f"{url}?{urlencode(params)}")
@@ -1746,16 +1782,17 @@ def tubo_compromisos_view(request):
     else:
         form = _acotar_responsable_tubo(CompromisoTuboForm(initial={'responsable_tubo': func_actual}))
 
-    q = (request.GET.get('q') or request.GET.get('buscar') or '').strip()
+    q = (request.GET.get('q') or request.GET.get('codigo') or request.GET.get('buscar') or '').strip()
     estado_filtro = request.GET.get('estado', '').strip()
     responsable_filtro = request.GET.get('responsable', '').strip()
+    vecino_filtro = request.GET.get('vecino', '').strip()
     vista_actual = (request.GET.get('vista') or request.POST.get('vista') or 'lista').strip().lower()
     if vista_actual not in ('lista', 'kanban'):
         vista_actual = 'lista'
 
     compromisos_qs = Actividad.objects.filter(ingresa_al_tubo=True).select_related(
-        'territorio', 'territorio__delegacion', 'responsable_tubo', 'meta_asignada__meta',
-        'vecino_solicitante', 'junta_solicitante'
+        'territorio', 'territorio__delegacion', 'responsable_tubo', 'responsable_tubo__cargo',
+        'meta_asignada__meta', 'vecino_solicitante', 'junta_solicitante'
     ).order_by('-id')
 
     if not es_admin and not es_solo_verificador and func_actual:
@@ -1766,36 +1803,25 @@ def tubo_compromisos_view(request):
         )
 
     if q:
-        q_limpio = q.replace('.', '').replace('-', '')
-        tokens = [t for t in q.split() if t]
-        filtro_nombre_completo = Q()
-        for tok in tokens:
-            filtro_nombre_completo &= (
-                Q(responsable_tubo__nombres__icontains=tok) |
-                Q(responsable_tubo__apellidos__icontains=tok)
-            )
-        compromisos_qs = compromisos_qs.filter(
-            Q(codigo__icontains=q) |
-            Q(tipo_actividad__icontains=q) |
-            Q(solicitante_nombre__icontains=q) |
-            Q(solicitante_rut__icontains=q) |
-            Q(solicitante_rut__icontains=q_limpio) |
-            Q(vecino_solicitante__nombres__icontains=q) |
-            Q(vecino_solicitante__apellidos__icontains=q) |
-            Q(vecino_solicitante__rut__icontains=q) |
-            Q(junta_solicitante__nombre__icontains=q) |
-            Q(descripcion__icontains=q) |
-            Q(territorio__nombre__icontains=q) |
-            Q(area_apoyo__icontains=q) |
-            Q(responsable_tubo__nombres__icontains=q) |
-            Q(responsable_tubo__apellidos__icontains=q) |
-            filtro_nombre_completo
-        )
+        compromisos_qs = compromisos_qs.filter(codigo__icontains=q)
 
     if responsable_filtro.isdigit():
         compromisos_qs = compromisos_qs.filter(responsable_tubo_id=int(responsable_filtro))
     else:
         responsable_filtro = ''
+
+    if vecino_filtro.isdigit():
+        vec_obj = Vecino.objects.filter(id=int(vecino_filtro)).first()
+        if vec_obj:
+            compromisos_qs = compromisos_qs.filter(
+                Q(vecino_solicitante_id=vec_obj.id) |
+                Q(solicitante_rut__iexact=vec_obj.rut) |
+                Q(solicitante_nombre__iexact=vec_obj.nombre_completo)
+            )
+        else:
+            vecino_filtro = ''
+    else:
+        vecino_filtro = ''
 
     if estado_filtro:
         compromisos_qs = compromisos_qs.filter(estado_tubo=estado_filtro)
@@ -1822,9 +1848,20 @@ def tubo_compromisos_view(request):
         'no_aplica': len(kanban_no_aplica),
     }
 
-    funcionarios_tubo = Funcionario.objects.filter(estado='ACTIVO', user__is_superuser=False).order_by('nombres', 'apellidos')
-    if not es_admin and func_actual:
+    funcionarios_tubo = Funcionario.objects.filter(
+        estado='ACTIVO', user__is_superuser=False
+    ).select_related('cargo').order_by('nombres', 'apellidos')
+    if not es_admin and not es_solo_verificador and func_actual:
         funcionarios_tubo = funcionarios_tubo.filter(delegacion=func_actual.delegacion)
+
+    vecinos_tubo = Vecino.objects.filter(
+        activo=True, anonimizado=False, bloqueo_datos=False
+    ).select_related('territorio').order_by('nombres', 'apellidos')
+    if not es_admin and not es_solo_verificador and func_actual:
+        vecinos_tubo = vecinos_tubo.filter(
+            Q(territorio__delegacion=func_actual.delegacion) |
+            Q(id__in=[c.vecino_solicitante_id for c in compromisos_list if c.vecino_solicitante_id])
+        ).distinct()
 
     estados_tubo_operativos = [
         ('PENDIENTE', 'Pendiente'),
@@ -1845,9 +1882,11 @@ def tubo_compromisos_view(request):
         'estados_tubo': Actividad.ESTADOS_TUBO,
         'estados_tubo_operativos': estados_tubo_operativos,
         'funcionarios_tubo': funcionarios_tubo,
+        'vecinos_tubo': vecinos_tubo,
         'q': q,
         'estado_filtro': estado_filtro,
         'responsable_filtro': responsable_filtro,
+        'vecino_filtro': vecino_filtro,
         'func_actual_id': func_actual.id if func_actual else None,
         'puede_reasignar_tubo': bool(es_admin or es_delegado),
         'es_solo_verificador': es_solo_verificador,
@@ -2051,6 +2090,35 @@ def cambiar_estado_compromiso(request, pk):
 # ==============================================================================
 # MÓDULO 3: FLUJO DE CARTAS (TUBO DE CARTAS)
 # ==============================================================================
+_STOPWORDS_BUSQUEDA_ES = {'de', 'del', 'la', 'el', 'los', 'las', 'y', 'e', 'en', 'a', 'al'}
+
+
+def _normalizar_texto_flexible(texto):
+    """Normaliza a minúsculas, sin acentos/diacríticos y sin puntuación para búsqueda flexible."""
+    if not texto:
+        return ''
+    sin_acentos = ''.join(
+        ch for ch in unicodedata.normalize('NFD', str(texto))
+        if unicodedata.category(ch) != 'Mn'
+    ).lower()
+    return re.sub(r'[^a-z0-9]+', ' ', sin_acentos).strip()
+
+
+def _coincide_remitente_flexible(remitente_real, consulta):
+    """
+    Búsqueda flexible exclusiva sobre el campo remitente:
+    - Ignora mayúsculas, acentos y signos de puntuación.
+    - Permite buscar con un par de palabras en cualquier orden o fragmentos parciales.
+    """
+    tokens_raw = [t for t in _normalizar_texto_flexible(consulta).split() if t]
+    if not tokens_raw:
+        return True
+    tokens_sig = [t for t in tokens_raw if t not in _STOPWORDS_BUSQUEDA_ES]
+    tokens = tokens_sig or tokens_raw
+    rem_norm = _normalizar_texto_flexible(remitente_real)
+    return all(tok in rem_norm for tok in tokens)
+
+
 @roles_requeridos('ADMIN', 'DELEGADO', 'FUNCIONARIO')
 def tubo_cartas_view(request):
     func_actual = getattr(request.user, 'funcionario', None)
@@ -2086,18 +2154,74 @@ def tubo_cartas_view(request):
             'tipo_documento': 'ESCRITA',
         }))
 
-    estado_filtro = request.GET.get('estado', '')
+    estado_filtro = request.GET.get('estado', '').strip()
+    vecino_filtro = request.GET.get('vecino', '').strip()
+    junta_filtro = request.GET.get('junta', '').strip()
+    remitente_filtro = request.GET.get('remitente', '').strip()
+
     cartas = TuboCarta.objects.select_related('delegacion', 'responsable_seguimiento').order_by('-id')
     if not es_admin and func_actual:
         cartas = cartas.filter(delegacion=func_actual.delegacion)
     if estado_filtro:
         cartas = cartas.filter(estado=estado_filtro)
 
+    if vecino_filtro.isdigit():
+        vec_obj = Vecino.objects.filter(id=int(vecino_filtro)).first()
+        if vec_obj:
+            cartas = cartas.filter(
+                Q(remitente__icontains=vec_obj.nombre_completo) |
+                Q(remitente__icontains=vec_obj.rut) |
+                Q(destinatario__icontains=vec_obj.nombre_completo) |
+                Q(asunto__icontains=vec_obj.nombre_completo) |
+                Q(materia__icontains=vec_obj.nombre_completo)
+            )
+        else:
+            vecino_filtro = ''
+    else:
+        vecino_filtro = ''
+
+    if junta_filtro.isdigit():
+        jjvv_obj = JuntaVecinos.objects.filter(id=int(junta_filtro)).first()
+        if jjvv_obj:
+            nom_base = jjvv_obj.nombre
+            nom_sin_pref = re.sub(r'^(jjvv|junta\s+de\s+vecinos)\s+', '', nom_base, flags=re.IGNORECASE).strip()
+            filtro_jjvv = (
+                Q(remitente__icontains=nom_base) |
+                Q(remitente__icontains=jjvv_obj.codigo) |
+                Q(destinatario__icontains=nom_base) |
+                Q(asunto__icontains=nom_base) |
+                Q(materia__icontains=nom_base)
+            )
+            if nom_sin_pref and len(nom_sin_pref) >= 3:
+                filtro_jjvv |= Q(remitente__icontains=nom_sin_pref) | Q(asunto__icontains=nom_sin_pref)
+            cartas = cartas.filter(filtro_jjvv)
+        else:
+            junta_filtro = ''
+    else:
+        junta_filtro = ''
+
+    # Buscador normal y flexible SOLO por remitente (sin importar mayúsculas, acentos ni orden de palabras)
+    if remitente_filtro:
+        cartas = [c for c in cartas if _coincide_remitente_flexible(c.remitente, remitente_filtro)]
+
+    vecinos_cartas = Vecino.objects.filter(
+        activo=True, anonimizado=False, bloqueo_datos=False
+    ).select_related('territorio').order_by('nombres', 'apellidos')
+    juntas_cartas = JuntaVecinos.objects.filter(activa=True).select_related('delegacion', 'territorio').order_by('nombre')
+    if not es_admin and func_actual and func_actual.delegacion_id:
+        vecinos_cartas = vecinos_cartas.filter(territorio__delegacion_id=func_actual.delegacion_id)
+        juntas_cartas = juntas_cartas.filter(delegacion_id=func_actual.delegacion_id)
+
     return render(request, 'tubo_cartas.html', {
         'form': form,
         'cartas': cartas,
         'estados_carta': TuboCarta.ESTADOS_CARTA,
         'estado_filtro': estado_filtro,
+        'vecino_filtro': vecino_filtro,
+        'junta_filtro': junta_filtro,
+        'remitente_filtro': remitente_filtro,
+        'vecinos_cartas': vecinos_cartas,
+        'juntas_cartas': juntas_cartas,
         'func_actual_id': func_actual.id if func_actual else None,
     })
 
@@ -2165,7 +2289,20 @@ class VecinoListView(RolesRequeridosMixin, ListView):
     context_object_name = 'vecinos'
 
     def get_queryset(self):
-        return Vecino.objects.select_related('territorio', 'territorio__delegacion').order_by('rut')
+        qs = Vecino.objects.select_related('territorio', 'territorio__delegacion').order_by('nombres', 'apellidos')
+        vecino_id = self.request.GET.get('vecino', '').strip()
+        if vecino_id.isdigit():
+            qs = qs.filter(id=int(vecino_id))
+        return qs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['vecinos_filtro'] = Vecino.objects.select_related(
+            'territorio', 'territorio__delegacion'
+        ).order_by('nombres', 'apellidos')
+        vecino_id = self.request.GET.get('vecino', '').strip()
+        context['vecino_filtro'] = vecino_id if vecino_id.isdigit() else ''
+        return context
 
 
 class VecinoCreateView(RolesRequeridosMixin, SuccessMessageMixin, CreateView):
@@ -2240,10 +2377,13 @@ class JuntaListView(RolesRequeridosMixin, ListView):
 
     def get_queryset(self):
         qs = JuntaVecinos.objects.select_related('delegacion', 'territorio').order_by('nombre')
+        junta_id = self.request.GET.get('junta', '').strip()
         q = self.request.GET.get('q', '').strip()
         delegacion_id = self.request.GET.get('delegacion', '').strip()
         estado = self.request.GET.get('estado', '').strip()
 
+        if junta_id.isdigit():
+            qs = qs.filter(id=int(junta_id))
         if q:
             qs = qs.filter(
                 Q(codigo__icontains=q) |
@@ -2262,6 +2402,9 @@ class JuntaListView(RolesRequeridosMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['delegaciones'] = Delegacion.objects.filter(activa=True).order_by('nombre')
+        context['juntas_filtro'] = JuntaVecinos.objects.select_related('delegacion', 'territorio').order_by('nombre')
+        junta_id = self.request.GET.get('junta', '').strip()
+        context['junta_filtro'] = junta_id if junta_id.isdigit() else ''
         context['q'] = self.request.GET.get('q', '').strip()
         context['delegacion_filtro'] = self.request.GET.get('delegacion', '').strip()
         context['estado_filtro'] = self.request.GET.get('estado', '').strip()
@@ -2338,6 +2481,26 @@ class HitoListView(RolesRequeridosMixin, ListView):
     model = Hito
     template_name = 'crud/hitos_list.html'
     context_object_name = 'hitos'
+
+    def get_queryset(self):
+        qs = Hito.objects.select_related('delegacion', 'territorio').prefetch_related('responsables').order_by('-id')
+        q = (self.request.GET.get('q') or self.request.GET.get('codigo') or '').strip()
+        func_id = self.request.GET.get('funcionario', '').strip()
+        if q:
+            qs = qs.filter(codigo__icontains=q)
+        if func_id.isdigit():
+            qs = qs.filter(responsables__id=int(func_id)).distinct()
+        return qs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['funcionarios_filtro'] = Funcionario.objects.filter(
+            user__is_superuser=False
+        ).select_related('cargo').order_by('nombres', 'apellidos')
+        context['q'] = (self.request.GET.get('q') or self.request.GET.get('codigo') or '').strip()
+        func_id = self.request.GET.get('funcionario', '').strip()
+        context['funcionario_filtro'] = func_id if func_id.isdigit() else ''
+        return context
 
 
 class HitoCreateView(RolesRequeridosMixin, SuccessMessageMixin, CreateView):
@@ -2560,10 +2723,15 @@ def actividades_list_view(request):
     else:
         form = _acotar_form_actividad(ActividadRegistroForm(initial={'responsable_tubo': func_actual}))
 
-    estado_filtro = request.GET.get('estado', '')
-    q = request.GET.get('q', '').strip()
+    estado_filtro = request.GET.get('estado', '').strip()
+    q = (request.GET.get('q') or request.GET.get('codigo') or '').strip()
+    funcionario_filtro = request.GET.get('funcionario', '').strip()
+    vecino_filtro = request.GET.get('vecino', '').strip()
+
     actividades_qs = Actividad.objects.select_related(
-        'funcionario_autor', 'responsable_tubo', 'meta_asignada__meta', 'meta_asignada__funcionario',
+        'funcionario_autor', 'funcionario_autor__cargo',
+        'responsable_tubo', 'responsable_tubo__cargo',
+        'meta_asignada__meta', 'meta_asignada__funcionario',
         'hito', 'territorio', 'verificado_por', 'vecino_solicitante', 'junta_solicitante'
     ).prefetch_related('evidencias').order_by('-id')
 
@@ -2580,21 +2748,50 @@ def actividades_list_view(request):
     if estado_filtro:
         actividades = actividades.filter(estado_verificacion=estado_filtro)
     if q:
+        actividades = actividades.filter(codigo__icontains=q)
+    if funcionario_filtro.isdigit():
         actividades = actividades.filter(
-            Q(codigo__icontains=q) |
-            Q(tipo_actividad__icontains=q) |
-            Q(descripcion__icontains=q) |
-            Q(solicitante_nombre__icontains=q) |
-            Q(solicitante_rut__icontains=q) |
-            Q(junta_solicitante__nombre__icontains=q)
+            Q(funcionario_autor_id=int(funcionario_filtro)) |
+            Q(responsable_tubo_id=int(funcionario_filtro))
         )
+    else:
+        funcionario_filtro = ''
+    if vecino_filtro.isdigit():
+        vec_obj = Vecino.objects.filter(id=int(vecino_filtro)).first()
+        if vec_obj:
+            actividades = actividades.filter(
+                Q(vecino_solicitante_id=vec_obj.id) |
+                Q(solicitante_rut__iexact=vec_obj.rut) |
+                Q(solicitante_nombre__iexact=vec_obj.nombre_completo)
+            )
+        else:
+            vecino_filtro = ''
+    else:
+        vecino_filtro = ''
 
     actividades = list(actividades)
     for _a in actividades:
         _a.puede_trabajar_actual = _es_responsable_actividad(_a, func_actual)
         _a.responsable_trabajo_nombre = _nombre_responsable_actividad(_a)
 
+    funcionarios_filtro = Funcionario.objects.filter(
+        user__is_superuser=False
+    ).select_related('cargo').order_by('nombres', 'apellidos')
+    if es_solo_funcionario and func_actual:
+        funcionarios_filtro = funcionarios_filtro.filter(id=func_actual.id)
+    elif es_delegado and not es_admin and func_actual:
+        funcionarios_filtro = funcionarios_filtro.filter(delegacion=func_actual.delegacion)
+
     vecinos_qs = Vecino.objects.filter(activo=True, anonimizado=False, bloqueo_datos=False).select_related('territorio').order_by('rut')
+    vecinos_filtro = Vecino.objects.filter(
+        activo=True, anonimizado=False, bloqueo_datos=False
+    ).select_related('territorio').order_by('nombres', 'apellidos')
+    if not es_admin and func_actual and func_actual.delegacion_id:
+        vecinos_filtro = vecinos_filtro.filter(
+            Q(territorio__delegacion_id=func_actual.delegacion_id) |
+            Q(id__in=[a.vecino_solicitante_id for a in actividades if a.vecino_solicitante_id])
+        ).distinct()
+
     vecinos_datos = [
         {
             'id': v.id,
@@ -2624,7 +2821,11 @@ def actividades_list_view(request):
         'form_evidencia': SubirEvidenciaForm(),
         'actividades': actividades,
         'estados_verificacion': Actividad.ESTADOS_VERIFICACION,
+        'funcionarios_filtro': funcionarios_filtro,
+        'vecinos_filtro': vecinos_filtro,
         'estado_filtro': estado_filtro,
+        'funcionario_filtro': funcionario_filtro,
+        'vecino_filtro': vecino_filtro,
         'q': q,
         'vecinos_datos': vecinos_datos,
         'juntas_datos': juntas_datos,
@@ -3631,30 +3832,48 @@ def gestiones_sociales_view(request):
         messages.success(request, f"Gestión Social {nueva_gs.codigo} ingresada con éxito.")
         return redirect('gestiones_sociales')
 
-    q = request.GET.get('q', '').strip()
-    gestiones = GestionSocial.objects.select_related('vecino', 'territorio', 'asistente_social').order_by('-id')
+    q = (request.GET.get('q') or request.GET.get('codigo') or '').strip()
+    funcionario_filtro = request.GET.get('funcionario', '').strip()
+    vecino_filtro = request.GET.get('vecino', '').strip()
+
+    gestiones = GestionSocial.objects.select_related(
+        'vecino', 'territorio', 'asistente_social', 'asistente_social__cargo'
+    ).order_by('-id')
     if not es_admin and func_actual:
         gestiones = gestiones.filter(
             Q(territorio__delegacion=func_actual.delegacion) | Q(asistente_social=func_actual)
         )
 
     if q:
-        gestiones = gestiones.filter(
-            Q(codigo__icontains=q) |
-            Q(vecino__nombres__icontains=q) |
-            Q(vecino__apellidos__icontains=q) |
-            Q(vecino__rut__icontains=q) |
-            Q(requerimiento__icontains=q)
-        )
+        gestiones = gestiones.filter(codigo__icontains=q)
+    if funcionario_filtro.isdigit():
+        gestiones = gestiones.filter(asistente_social_id=int(funcionario_filtro))
+    else:
+        funcionario_filtro = ''
+    if vecino_filtro.isdigit():
+        gestiones = gestiones.filter(vecino_id=int(vecino_filtro))
+    else:
+        vecino_filtro = ''
 
-    vecinos_gs_qs = Vecino.objects.filter(activo=True, anonimizado=False, bloqueo_datos=False).select_related('territorio').order_by('nombres')
+    funcionarios_gs_qs = Funcionario.objects.filter(
+        user__is_superuser=False
+    ).select_related('cargo').order_by('nombres', 'apellidos')
+    if not es_admin and func_actual and func_actual.delegacion_id:
+        funcionarios_gs_qs = funcionarios_gs_qs.filter(delegacion_id=func_actual.delegacion_id)
+
+    vecinos_gs_qs = Vecino.objects.filter(
+        activo=True, anonimizado=False, bloqueo_datos=False
+    ).select_related('territorio').order_by('nombres', 'apellidos')
     if not es_admin and func_actual and func_actual.delegacion_id:
         vecinos_gs_qs = vecinos_gs_qs.filter(territorio__delegacion_id=func_actual.delegacion_id)
 
     return render(request, 'gestiones_sociales.html', {
         'gestiones': gestiones,
         'vecinos': vecinos_gs_qs,
+        'funcionarios_filtro': funcionarios_gs_qs,
         'q': q,
+        'funcionario_filtro': funcionario_filtro,
+        'vecino_filtro': vecino_filtro,
         'hoy_iso': timezone.localdate().isoformat(),
         'func_actual_id': func_actual.id if func_actual else None,
     })
@@ -4463,5 +4682,6 @@ def terminos_condiciones_view(request):
     """Pantalla institucional de consulta permanente de los Términos y Condiciones de Uso y Confidencialidad del SGR."""
     func = getattr(request.user, 'funcionario', None) if request.user.is_authenticated else None
     return render(request, 'terminos_condiciones.html', {'funcionario': func})
+
 
 

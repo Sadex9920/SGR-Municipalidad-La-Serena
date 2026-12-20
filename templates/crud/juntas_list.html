@@ -34,32 +34,59 @@
         </div>
     </div>
 
-    <div class="sgr-tour-wrap mb-3" data-tour="juntas-filtros">
-    <form method="get" class="row g-2">
-        <div class="col-md-5">
-            <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm"
-                   placeholder="Buscar por código, nombre, dirección o territorio...">
+    <div class="sgr-tour-wrap mb-3 pb-3 border-bottom" data-tour="juntas-filtros">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <span class="small fw-bold text-muted"><i class="bi bi-funnel-fill me-1" style="color: var(--muni-crimson);"></i>Filtros de Juntas de Vecinos</span>
+            <div class="d-flex align-items-center gap-2">
+                <span id="contadorJuntas" class="badge bg-light text-dark border py-2 px-2">
+                    Mostrando {{ juntas|length }} junta(s)
+                </span>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="limpiarFiltrosJuntas()" title="Limpiar todos los filtros">
+                    <i class="bi bi-x-circle me-1"></i>Limpiar
+                </button>
+            </div>
         </div>
-        <div class="col-md-3">
-            <select name="delegacion" class="form-select form-select-sm" onchange="this.form.submit()">
-                <option value="">Todas las delegaciones</option>
-                {% for d in delegaciones %}
-                    <option value="{{ d.id }}" {% if delegacion_filtro == d.id|stringformat:"s" %}selected{% endif %}>{{ d.nombre }}</option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="col-md-2">
-            <select name="estado" class="form-select form-select-sm" onchange="this.form.submit()">
-                <option value="">Todos los estados</option>
-                <option value="activas" {% if estado_filtro == 'activas' %}selected{% endif %}>Activas</option>
-                <option value="inactivas" {% if estado_filtro == 'inactivas' %}selected{% endif %}>Inactivas</option>
-            </select>
-        </div>
-        <div class="col-md-2 d-flex gap-1">
-            <button type="submit" class="btn btn-sm text-white w-100" style="background: var(--muni-crimson);">Buscar</button>
-            <a href="{% url 'juntas_list' %}" class="btn btn-sm btn-outline-secondary" title="Limpiar filtros"><i class="bi bi-x-lg"></i></a>
-        </div>
-    </form>
+        <form method="get" id="formFiltrosJuntas" class="row gx-3 gy-2 align-items-end">
+            <!-- 1. Junta de Vecinos (en vivo) -->
+            <div class="col-lg-5 col-md-12">
+                <label class="form-label small fw-bold text-muted mb-1">Junta de Vecinos (JJVV)</label>
+                <select name="junta" id="filtroJuntaDirectorio" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar Junta de Vecinos por nombre o código..."
+                        onchange="filtrarJuntasEnVivo()">
+                    <option value="">Todas las Juntas de Vecinos</option>
+                    {% for jf in juntas_filtro %}
+                        <option value="{{ jf.id }}" {% if junta_filtro == jf.id|stringformat:"s" %}selected{% endif %}>
+                            {{ jf.nombre }} ({{ jf.codigo }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 2. Delegación (conservado y en vivo) -->
+            <div class="col-lg-4 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Delegación</label>
+                <select name="delegacion" id="filtroDelegacionJuntas" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar delegación..."
+                        onchange="filtrarJuntasEnVivo()">
+                    <option value="">Todas las delegaciones</option>
+                    {% for d in delegaciones %}
+                        <option value="{{ d.id }}" {% if delegacion_filtro == d.id|stringformat:"s" %}selected{% endif %}>{{ d.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 3. Estado (conservado) -->
+            <div class="col-lg-3 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Estado</label>
+                <select name="estado" id="filtroEstadoJuntas" class="form-select form-select-sm" onchange="filtrarJuntasEnVivo()">
+                    <option value="">Todos los estados</option>
+                    <option value="activas" {% if estado_filtro == 'activas' %}selected{% endif %}>Activas</option>
+                    <option value="inactivas" {% if estado_filtro == 'inactivas' %}selected{% endif %}>Inactivas</option>
+                </select>
+            </div>
+        </form>
     </div>
 
     <div class="table-responsive" data-tour="juntas-tabla">
@@ -75,9 +102,12 @@
                     <th>Acciones</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody id="cuerpoTablaJuntas">
                 {% for j in juntas %}
-                <tr>
+                <tr class="fila-junta"
+                    data-junta-id="{{ j.id }}"
+                    data-delegacion-id="{{ j.delegacion_id }}"
+                    data-estado="{% if j.activa %}activas{% else %}inactivas{% endif %}">
                     <td class="fw-bold" style="color: var(--muni-granate);">{{ j.codigo }}</td>
                     <td class="fw-semibold">{{ j.nombre }}</td>
                     <td><small class="text-muted">{{ j.direccion }}</small></td>
@@ -109,8 +139,81 @@
                     </td>
                 </tr>
                 {% endfor %}
+                <tr id="filaSinJuntas" style="display: none;">
+                    <td colspan="7" class="text-center py-4 text-muted">
+                        <i class="bi bi-search me-1"></i>No se encontraron Juntas de Vecinos para los filtros seleccionados.
+                    </td>
+                </tr>
             </tbody>
         </table>
     </div>
 </div>
+
+<script>
+    var filtrosServidorJuntas = ("{{ junta_filtro|escapejs }}".trim().length > 0)
+        || ("{{ q|escapejs }}".trim().length > 0)
+        || ("{{ delegacion_filtro|escapejs }}".trim().length > 0)
+        || ("{{ estado_filtro|escapejs }}".trim().length > 0);
+    var urlBaseJuntas = "{% url 'juntas_list' %}";
+
+    function filtrarJuntasEnVivo() {
+        var selJunta = document.getElementById("filtroJuntaDirectorio");
+        var selDel = document.getElementById("filtroDelegacionJuntas");
+        var selEst = document.getElementById("filtroEstadoJuntas");
+
+        var juntaId = selJunta ? selJunta.value.trim() : "";
+        var delId = selDel ? selDel.value.trim() : "";
+        var estVal = selEst ? selEst.value.trim() : "";
+
+        var filas = document.querySelectorAll("#cuerpoTablaJuntas tr.fila-junta");
+        var visibles = 0;
+
+        filas.forEach(function(fila) {
+            var okJunta = !juntaId || fila.dataset.juntaId === juntaId;
+            var okDel = !delId || fila.dataset.delegacionId === delId;
+            var okEst = !estVal || fila.dataset.estado === estVal;
+            var ok = okJunta && okDel && okEst;
+            fila.style.display = ok ? "" : "none";
+            if (ok) visibles++;
+        });
+
+        var filaVacia = document.getElementById("filaSinJuntas");
+        if (filaVacia) {
+            filaVacia.style.display = (filas.length > 0 && visibles === 0) ? "" : "none";
+        }
+        var contador = document.getElementById("contadorJuntas");
+        if (contador) {
+            contador.textContent = "Mostrando " + visibles + " junta(s)";
+        }
+    }
+
+    function resetLiveSelectJuntas(sel) {
+        if (!sel) return;
+        var clearBtn = sel.parentNode ? sel.parentNode.querySelector(".sgr-ls-clear") : null;
+        if (clearBtn && sel.value !== "") {
+            clearBtn.click();
+        } else {
+            sel.value = "";
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+    }
+
+    function limpiarFiltrosJuntas() {
+        if (filtrosServidorJuntas) {
+            window.location.href = urlBaseJuntas;
+            return;
+        }
+        var selJunta = document.getElementById("filtroJuntaDirectorio");
+        var selDel = document.getElementById("filtroDelegacionJuntas");
+        var selEst = document.getElementById("filtroEstadoJuntas");
+        if (selEst) selEst.value = "";
+        resetLiveSelectJuntas(selJunta);
+        resetLiveSelectJuntas(selDel);
+        filtrarJuntasEnVivo();
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        filtrarJuntasEnVivo();
+    });
+</script>
 {% endblock %}

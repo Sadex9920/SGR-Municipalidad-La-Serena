@@ -2,22 +2,69 @@
 
 {% block content %}
 <div class="muni-card animate-fade-up">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 pb-3 mb-3 border-bottom">
-        <div>
-            <h4 class="fw-bold mb-0" style="color: var(--muni-granate);">
-                <i class="bi bi-person-badge-fill me-2"></i>Gestión de Funcionarios Municipales
-            </h4>
-            <small class="text-muted">Alta y consulta de cuentas institucionales (la edición de datos existentes es exclusiva del Superusuario)</small>
+    <div class="pb-3 mb-3 border-bottom">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+            <div>
+                <h4 class="fw-bold mb-0" style="color: var(--muni-granate);">
+                    <i class="bi bi-person-badge-fill me-2"></i>Gestión de Funcionarios Municipales
+                </h4>
+                <small class="text-muted">Alta y consulta de cuentas institucionales (la edición de datos existentes es exclusiva del Superusuario)</small>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span id="contadorFuncionarios" class="badge bg-light text-dark border py-2 px-2">
+                    Mostrando {{ funcionarios|length }} funcionario(s)
+                </span>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="limpiarFiltrosFuncionarios()" title="Limpiar todos los filtros">
+                    <i class="bi bi-x-circle me-1"></i>Limpiar
+                </button>
+                <a href="{% url 'funcionarios_crear' %}" class="btn-muni text-decoration-none" data-tour="func-btn-nuevo">
+                    <i class="bi bi-person-plus-fill"></i> Nuevo Funcionario
+                </a>
+            </div>
         </div>
-        <div class="d-flex gap-2">
-            <form method="get" class="d-flex gap-2" data-tour="func-buscador">
-                <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Buscar nombre, RUT o correo...">
-                <button type="submit" class="btn btn-sm btn-outline-secondary"><i class="bi bi-search"></i></button>
-            </form>
-            <a href="{% url 'funcionarios_crear' %}" class="btn-muni text-decoration-none" data-tour="func-btn-nuevo">
-                <i class="bi bi-person-plus-fill"></i> Nuevo Funcionario
-            </a>
-        </div>
+
+        <form method="get" id="formFiltrosFuncionarios" class="row gx-3 gy-2 align-items-end" data-tour="func-buscador">
+            <!-- 1. Funcionario (en vivo) -->
+            <div class="col-lg-5 col-md-12">
+                <label class="form-label small fw-bold text-muted mb-1">Funcionario</label>
+                <select name="funcionario" id="filtroFuncionarioDirectorio" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar funcionario por nombre o cargo..."
+                        onchange="filtrarFuncionariosEnVivo()">
+                    <option value="">Todos los funcionarios</option>
+                    {% for ff in funcionarios_filtro %}
+                        <option value="{{ ff.id }}" {% if funcionario_filtro == ff.id|stringformat:"s" %}selected{% endif %}>
+                            {{ ff.nombre_completo }} ({{ ff.cargo.nombre }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 2. Delegación (en vivo) -->
+            <div class="col-lg-4 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Delegación</label>
+                <select name="delegacion" id="filtroDelegacionFuncionarios" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar delegación..."
+                        onchange="filtrarFuncionariosEnVivo()">
+                    <option value="">Todas las delegaciones</option>
+                    {% for d in delegaciones %}
+                        <option value="{{ d.id }}" {% if delegacion_filtro == d.id|stringformat:"s" %}selected{% endif %}>{{ d.nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 3. Estado -->
+            <div class="col-lg-3 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Estado de Cuenta</label>
+                <select name="estado" id="filtroEstadoFuncionarios" class="form-select form-select-sm" onchange="filtrarFuncionariosEnVivo()">
+                    <option value="">Todos los estados</option>
+                    {% for cod, nombre in estados_cuenta %}
+                        <option value="{{ cod }}" {% if estado_filtro == cod %}selected{% endif %}>{{ nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </form>
     </div>
 
     <div class="table-responsive" data-tour="func-tabla">
@@ -32,9 +79,12 @@
                     <th>Edición</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody id="cuerpoTablaFuncionarios">
                 {% for f in funcionarios %}
-                <tr>
+                <tr class="fila-funcionario"
+                    data-funcionario-id="{{ f.id }}"
+                    data-delegacion-id="{{ f.delegacion_id }}"
+                    data-estado="{{ f.estado }}">
                     <td>
                         <div class="fw-bold">{{ f.nombre_completo }}</div>
                         <small class="text-muted">@{{ f.user.username }}</small>
@@ -80,8 +130,81 @@
                 {% empty %}
                 <tr><td colspan="6" class="text-center py-4 text-muted">No hay funcionarios registrados.</td></tr>
                 {% endfor %}
+                <tr id="filaSinFuncionarios" style="display: none;">
+                    <td colspan="6" class="text-center py-4 text-muted">
+                        <i class="bi bi-search me-1"></i>No se encontraron funcionarios para los filtros seleccionados.
+                    </td>
+                </tr>
             </tbody>
         </table>
     </div>
 </div>
+
+<script>
+    var filtrosServidorFunc = ("{{ funcionario_filtro|escapejs }}".trim().length > 0)
+        || ("{{ q|escapejs }}".trim().length > 0)
+        || ("{{ delegacion_filtro|escapejs }}".trim().length > 0)
+        || ("{{ estado_filtro|escapejs }}".trim().length > 0);
+    var urlBaseFunc = "{% url 'funcionarios_list' %}";
+
+    function filtrarFuncionariosEnVivo() {
+        var selFunc = document.getElementById("filtroFuncionarioDirectorio");
+        var selDel = document.getElementById("filtroDelegacionFuncionarios");
+        var selEst = document.getElementById("filtroEstadoFuncionarios");
+
+        var funcId = selFunc ? selFunc.value.trim() : "";
+        var delId = selDel ? selDel.value.trim() : "";
+        var estVal = selEst ? selEst.value.trim() : "";
+
+        var filas = document.querySelectorAll("#cuerpoTablaFuncionarios tr.fila-funcionario");
+        var visibles = 0;
+
+        filas.forEach(function(fila) {
+            var okFunc = !funcId || fila.dataset.funcionarioId === funcId;
+            var okDel = !delId || fila.dataset.delegacionId === delId;
+            var okEst = !estVal || fila.dataset.estado === estVal;
+            var ok = okFunc && okDel && okEst;
+            fila.style.display = ok ? "" : "none";
+            if (ok) visibles++;
+        });
+
+        var filaVacia = document.getElementById("filaSinFuncionarios");
+        if (filaVacia) {
+            filaVacia.style.display = (filas.length > 0 && visibles === 0) ? "" : "none";
+        }
+        var contador = document.getElementById("contadorFuncionarios");
+        if (contador) {
+            contador.textContent = "Mostrando " + visibles + " funcionario(s)";
+        }
+    }
+
+    function resetLiveSelectFunc(sel) {
+        if (!sel) return;
+        var clearBtn = sel.parentNode ? sel.parentNode.querySelector(".sgr-ls-clear") : null;
+        if (clearBtn && sel.value !== "") {
+            clearBtn.click();
+        } else {
+            sel.value = "";
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+    }
+
+    function limpiarFiltrosFuncionarios() {
+        if (filtrosServidorFunc) {
+            window.location.href = urlBaseFunc;
+            return;
+        }
+        var selFunc = document.getElementById("filtroFuncionarioDirectorio");
+        var selDel = document.getElementById("filtroDelegacionFuncionarios");
+        var selEst = document.getElementById("filtroEstadoFuncionarios");
+        if (selEst) selEst.value = "";
+        resetLiveSelectFunc(selFunc);
+        resetLiveSelectFunc(selDel);
+        filtrarFuncionariosEnVivo();
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        filtrarFuncionariosEnVivo();
+    });
+</script>
 {% endblock %}

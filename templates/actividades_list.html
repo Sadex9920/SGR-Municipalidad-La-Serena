@@ -133,42 +133,96 @@
 
 <!-- Listado de Actividades y Carga de Evidencias (Diseño Tarjetas Institucionales sin Distorsión) -->
 <div class="muni-card animate-fade-up delay-1">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-3 border-bottom">
-        <div>
-            <h6 class="fw-bold mb-0" style="color: var(--muni-granate);">
-                <i class="bi bi-card-checklist me-2"></i>Historial de Actividades y Estado de Revisión
-            </h6>
-            <small class="text-muted">Filtre en vivo por funcionario, meta, solicitante o código y actualice etapas (2 a 4) o evidencias</small>
-        </div>
-        <form method="get" class="d-flex flex-wrap align-items-center gap-2" data-tour="act-filtros">
-            <span id="countActividadesVivo" class="badge bg-light text-muted border small"></span>
-            <div class="input-group input-group-sm" style="width: 270px;">
-                <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-                <input type="text" name="q" value="{{ q }}" id="buscadorActividadesVivo"
-                       class="form-control form-control-sm"
-                       placeholder="Buscar funcionario, meta, código..."
-                       data-sgr-live-list="#listaTarjetasActividades"
-                       data-sgr-live-count="#countActividadesVivo"
-                       data-sgr-live-unit="actividad">
+    <div class="mb-3 pb-3 border-bottom">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0" style="color: var(--muni-granate);">
+                    <i class="bi bi-card-checklist me-2"></i>Historial de Actividades y Estado de Revisión
+                </h6>
+                <small class="text-muted">Filtre por código, estado de actividad, funcionario o vecino y actualice etapas (2 a 4) o evidencias</small>
             </div>
-            <select name="estado" class="form-select form-select-sm" style="width: auto;" onchange="this.form.submit()">
-                <option value="">Todos los estados de verificación</option>
-                {% for cod, label in estados_verificacion %}
-                    <option value="{{ cod }}" {% if estado_filtro == cod %}selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-            </select>
-            <button type="submit" class="btn btn-sm btn-outline-secondary" title="Buscar en servidor"><i class="bi bi-search"></i></button>
-            {% if q or estado_filtro %}
-                <a href="{% url 'actividades_list' %}" class="btn btn-sm btn-outline-danger">Limpiar</a>
-            {% endif %}
+            <div class="d-flex align-items-center gap-2">
+                <span id="countActividadesVivo" class="badge bg-light text-dark border py-2 px-2">
+                    Mostrando {{ actividades|length }} actividad(es)
+                </span>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="limpiarFiltrosActividades()" title="Limpiar todos los filtros">
+                    <i class="bi bi-x-circle me-1"></i>Limpiar
+                </button>
+            </div>
+        </div>
+
+        <form method="get" id="formFiltrosActividades" class="row gx-3 gy-2 align-items-end" data-tour="act-filtros">
+            <!-- 1. Código -->
+            <div class="col-lg-2 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Código</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white"><i class="bi bi-hash text-muted"></i></span>
+                    <input type="text" name="q" value="{{ q }}" id="filtroCodigoActividades"
+                           class="form-control form-control-sm"
+                           placeholder="Ej: AC-0001"
+                           autocomplete="off"
+                           oninput="filtrarActividadesEnVivo()">
+                </div>
+            </div>
+
+            <!-- 2. Estado de Actividad -->
+            <div class="col-lg-3 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Estado de Actividad</label>
+                <select name="estado" id="filtroEstadoActividades" class="form-select form-select-sm" onchange="filtrarActividadesEnVivo()">
+                    <option value="">Todos los estados</option>
+                    {% for cod, label in estados_verificacion %}
+                        <option value="{{ cod }}" {% if estado_filtro == cod %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 3. Funcionario (en vivo) -->
+            <div class="col-lg-3 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Funcionario</label>
+                <select name="funcionario" id="filtroFuncionarioActividades" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar funcionario por nombre o cargo..."
+                        onchange="filtrarActividadesEnVivo()">
+                    <option value="">Todos los funcionarios</option>
+                    {% for f in funcionarios_filtro %}
+                        <option value="{{ f.id }}" {% if funcionario_filtro == f.id|stringformat:"s" %}selected{% endif %}>
+                            {{ f.nombre_completo }} ({{ f.cargo.nombre }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 4. Vecino (en vivo) -->
+            <div class="col-lg-4 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Vecino</label>
+                <select name="vecino" id="filtroVecinoActividades" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar vecino por nombre o RUT..."
+                        onchange="filtrarActividadesEnVivo()">
+                    <option value="">Todos los vecinos</option>
+                    {% for v in vecinos_filtro %}
+                        <option value="{{ v.id }}"
+                                data-rut="{{ v.rut }}"
+                                data-nombre="{{ v.nombre_completo }}"
+                                {% if vecino_filtro == v.id|stringformat:"s" %}selected{% endif %}>
+                            {{ v.nombre_completo }} ({{ v.rut }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
         </form>
     </div>
 
     <div id="listaTarjetasActividades" class="d-flex flex-column gap-3" data-tour="act-listado">
         {% for act in actividades %}
         <div class="sgr-act-card {% if act.estado_verificacion == 'APROBADA_PONDERA' %}estado-aprobada{% elif act.estado_verificacion == 'APROBADA_NO_PONDERA' %}estado-no-pondera{% elif act.estado_verificacion == 'SOLICITUD_ANTECEDENTES' %}estado-antecedentes{% elif act.estado_verificacion == 'RECHAZADA' or act.estado_verificacion == 'ANULADA' %}estado-rechazada{% else %}estado-pendiente{% endif %}"
-             data-sgr-live-item
-             data-sgr-search="{{ act.codigo }} {{ act.funcionario_autor.nombre_completo }} {{ act.meta_asignada.meta.codigo }} {{ act.meta_asignada.meta.nombre }} {{ act.tipo_actividad }} {{ act.descripcion }} {{ act.solicitante_nombre }} {{ act.solicitante_rut }} {{ act.territorio.nombre }} {% if act.hito %}{{ act.hito.codigo }} {{ act.hito.nombre }}{% endif %}">
+             data-codigo="{{ act.codigo }}"
+             data-estado="{{ act.estado_verificacion }}"
+             data-autor-id="{{ act.funcionario_autor_id }}"
+             data-responsable-id="{{ act.responsable_tubo_id }}"
+             data-vecino-id="{{ act.vecino_solicitante_id|default:'' }}"
+             data-solicitante-rut="{{ act.solicitante_rut }}"
+             data-solicitante-nombre="{{ act.solicitante_nombre }}">
 
             <!-- Cabecera limpia de la actividad -->
             <div class="sgr-act-header">
@@ -373,6 +427,10 @@
             No hay actividades registradas para los filtros seleccionados.
         </div>
         {% endfor %}
+        <div id="sinResultadosActividades" class="text-center py-5 text-muted border rounded-3 bg-light d-none">
+            <i class="bi bi-search fs-2 d-block mb-2"></i>
+            No se encontraron actividades con los filtros seleccionados.
+        </div>
     </div>
 </div>
 
@@ -752,7 +810,94 @@ document.addEventListener('DOMContentLoaded', function() {
         window.SGRLiveSelect.init(document.getElementById('id_responsable_tubo'), { placeholder: 'Buscar responsable por nombre...' });
     }
 
-    // Sincronizar tipo de evidencia sugerido al cambiar la etapa de seguimiento (1 a 4)
+    // Filtros en vivo exclusivos de Actividades (Código, Estado, Funcionario, Vecino)
+    var filtrosServidorAct = ("{{ q|escapejs }}".trim().length > 0)
+        || ("{{ estado_filtro|escapejs }}".trim().length > 0)
+        || ("{{ funcionario_filtro|escapejs }}".trim().length > 0)
+        || ("{{ vecino_filtro|escapejs }}".trim().length > 0);
+    var urlBaseAct = "{% url 'actividades_list' %}";
+
+    function normAct(str) {
+        return (str || '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\.\-\s]/g, '').trim();
+    }
+
+    function filtrarActividadesEnVivo() {
+        var inpCod = document.getElementById('filtroCodigoActividades');
+        var selEst = document.getElementById('filtroEstadoActividades');
+        var selFunc = document.getElementById('filtroFuncionarioActividades');
+        var selVec = document.getElementById('filtroVecinoActividades');
+
+        var codTerm = normAct(inpCod ? inpCod.value : '');
+        var estVal = selEst ? selEst.value.trim() : '';
+        var funcVal = selFunc ? selFunc.value.trim() : '';
+        var vecVal = selVec ? selVec.value.trim() : '';
+        var vecOpt = (selVec && selVec.selectedIndex >= 0) ? selVec.options[selVec.selectedIndex] : null;
+        var vecRutNorm = (vecVal && vecOpt) ? normAct(vecOpt.dataset.rut || '') : '';
+        var vecNomNorm = (vecVal && vecOpt) ? normAct(vecOpt.dataset.nombre || '') : '';
+
+        var cards = document.querySelectorAll('#listaTarjetasActividades .sgr-act-card');
+        var visibles = 0;
+
+        cards.forEach(function(card) {
+            var okCod = !codTerm || normAct(card.dataset.codigo).indexOf(codTerm) !== -1;
+            var okEst = !estVal || card.dataset.estado === estVal;
+            var okFunc = !funcVal || card.dataset.autorId === funcVal || card.dataset.responsableId === funcVal;
+            var okVec = true;
+            if (vecVal) {
+                var cardVecId = (card.dataset.vecinoId || '').trim();
+                var cardRut = normAct(card.dataset.solicitanteRut || '');
+                var cardNom = normAct(card.dataset.solicitanteNombre || '');
+                okVec = (cardVecId && cardVecId === vecVal)
+                    || (vecRutNorm && cardRut && cardRut === vecRutNorm)
+                    || (vecNomNorm && cardNom && cardNom === vecNomNorm);
+            }
+            var ok = okCod && okEst && okFunc && okVec;
+            card.classList.toggle('d-none', !ok);
+            if (ok) visibles++;
+        });
+
+        var emptyBox = document.getElementById('sinResultadosActividades');
+        if (emptyBox) {
+            emptyBox.classList.toggle('d-none', !(cards.length > 0 && visibles === 0));
+        }
+        var countBadge = document.getElementById('countActividadesVivo');
+        if (countBadge) {
+            countBadge.textContent = 'Mostrando ' + visibles + ' actividad(es)';
+        }
+    }
+    window.filtrarActividadesEnVivo = filtrarActividadesEnVivo;
+
+    function resetLiveSelect(sel) {
+        if (!sel) return;
+        var clearBtn = sel.parentNode ? sel.parentNode.querySelector('.sgr-ls-clear') : null;
+        if (clearBtn && sel.value !== '') {
+            clearBtn.click();
+        } else {
+            sel.value = '';
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+
+    function limpiarFiltrosActividades() {
+        if (filtrosServidorAct) {
+            window.location.href = urlBaseAct;
+            return;
+        }
+        var inpCod = document.getElementById('filtroCodigoActividades');
+        var selEst = document.getElementById('filtroEstadoActividades');
+        var selFunc = document.getElementById('filtroFuncionarioActividades');
+        var selVec = document.getElementById('filtroVecinoActividades');
+        if (inpCod) inpCod.value = '';
+        if (selEst) selEst.value = '';
+        resetLiveSelect(selFunc);
+        resetLiveSelect(selVec);
+        filtrarActividadesEnVivo();
+    }
+    window.limpiarFiltrosActividades = limpiarFiltrosActividades;
+
+    filtrarActividadesEnVivo();
+
+        // Sincronizar tipo de evidencia sugerido al cambiar la etapa de seguimiento (1 a 4)
     document.querySelectorAll('.sgr-form-evidencia-etapa').forEach(function(formEv) {
         const selEtapaSeg = formEv.querySelector('.sgr-select-etapa-seg');
         const selTipoEv = formEv.querySelector('.sgr-select-tipo-ev');
@@ -772,3 +917,4 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 {% endblock %}
+

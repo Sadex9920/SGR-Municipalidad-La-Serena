@@ -231,20 +231,86 @@
 
 <!-- Listado Ejecutivo de Cartas -->
 <div class="muni-card animate-fade-up delay-1" data-tour="cartas-tabla">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
-        <h6 class="fw-bold mb-0" style="color: var(--muni-granate);">
-            <i class="bi bi-folder2-open me-2"></i>Registro Documental de Cartas y Oficios
-        </h6>
-        <form method="get" class="d-flex align-items-center gap-2">
-            <select name="estado" class="form-select form-select-sm" style="width: auto;" onchange="this.form.submit()">
-                <option value="">Todos los estados</option>
-                {% for cod, nombre in estados_carta %}
-                    <option value="{{ cod }}" {% if estado_filtro == cod %}selected{% endif %}>{{ nombre }}</option>
-                {% endfor %}
-            </select>
-            {% if estado_filtro %}
-                <a href="{% url 'tubo_cartas' %}" class="btn btn-sm btn-outline-secondary">Limpiar</a>
-            {% endif %}
+    <div class="mb-3 pb-3 border-bottom">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h6 class="fw-bold mb-0" style="color: var(--muni-granate);">
+                <i class="bi bi-folder2-open me-2"></i>Registro Documental de Cartas y Oficios
+            </h6>
+            <div class="d-flex align-items-center gap-2">
+                <span id="contadorCartas" class="badge bg-light text-dark border py-2 px-2">
+                    Mostrando {{ cartas|length }} carta(s)
+                </span>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="limpiarFiltrosCartas()" title="Limpiar filtros">
+                    <i class="bi bi-x-circle me-1"></i>Limpiar
+                </button>
+            </div>
+        </div>
+
+        <form method="get" id="formFiltrosCartas" class="row gx-3 gy-2 align-items-end">
+            <!-- 1. Remitente (buscador normal libre, sin filtrado en vivo) -->
+            <div class="col-lg-4 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Remitente</label>
+                <div class="input-group input-group-sm">
+                    <input type="text" name="remitente" id="filtroRemitenteCartas" value="{{ remitente_filtro }}"
+                           class="form-control form-control-sm"
+                           placeholder="Buscar solo por remitente (ej: comercio serena)..."
+                           autocomplete="off">
+                    <button type="submit" class="btn btn-sm text-white fw-semibold px-3"
+                            style="background: var(--muni-crimson);"
+                            title="Buscar cartas por remitente">
+                        <i class="bi bi-search me-1"></i>Buscar
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2. Vecino (en vivo) -->
+            <div class="col-lg-3 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Vecino</label>
+                <select name="vecino" id="filtroVecinoCartas" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar vecino por nombre o RUT..."
+                        onchange="filtrarCartasEnVivo()">
+                    <option value="">Todos los vecinos</option>
+                    {% for v in vecinos_cartas %}
+                        <option value="{{ v.id }}"
+                                data-nombre="{{ v.nombre_completo }}"
+                                data-rut="{{ v.rut }}"
+                                {% if vecino_filtro == v.id|stringformat:"s" %}selected{% endif %}>
+                            {{ v.nombre_completo }} ({{ v.rut }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 3. Junta de Vecinos (en vivo) -->
+            <div class="col-lg-3 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Junta de Vecinos (JJVV)</label>
+                <select name="junta" id="filtroJuntaCartas" class="form-select form-select-sm"
+                        data-sgr-live-select="true"
+                        data-placeholder="Buscar Junta de Vecinos por nombre o código..."
+                        onchange="filtrarCartasEnVivo()">
+                    <option value="">Todas las Juntas de Vecinos</option>
+                    {% for j in juntas_cartas %}
+                        <option value="{{ j.id }}"
+                                data-nombre="{{ j.nombre }}"
+                                data-codigo="{{ j.codigo }}"
+                                {% if junta_filtro == j.id|stringformat:"s" %}selected{% endif %}>
+                            {{ j.nombre }} ({{ j.codigo }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- 4. Estado -->
+            <div class="col-lg-2 col-md-6">
+                <label class="form-label small fw-bold text-muted mb-1">Estado</label>
+                <select name="estado" id="filtroEstadoCartas" class="form-select form-select-sm" onchange="filtrarCartasEnVivo()">
+                    <option value="">Todos los estados</option>
+                    {% for cod, nombre in estados_carta %}
+                        <option value="{{ cod }}" {% if estado_filtro == cod %}selected{% endif %}>{{ nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
         </form>
     </div>
 
@@ -260,9 +326,11 @@
                     <th>Transición de Estado y Pronunciamiento</th>
                 </tr>
             </thead>
-            <tbody>
+            <tbody id="cuerpoTablaCartas">
                 {% for carta in cartas %}
-                    <tr>
+                    <tr class="fila-carta"
+                        data-estado="{{ carta.estado }}"
+                        data-texto="{{ carta.codigo }} {{ carta.numero_carta }} {{ carta.remitente }} {{ carta.destinatario }} {{ carta.asunto }} {{ carta.motivo_resumen }}">
                         <td class="text-nowrap">
                             <div class="fw-bold" style="color: var(--muni-granate);">{{ carta.codigo }}</div>
                             <small class="text-muted d-block">Oficio: {{ carta.numero_carta }}</small>
@@ -371,6 +439,11 @@
                 {% empty %}
                     <tr><td colspan="6" class="text-center text-muted py-4">No existen cartas registradas.</td></tr>
                 {% endfor %}
+                <tr id="filaSinCartas" style="display: none;">
+                    <td colspan="6" class="text-center text-muted py-4">
+                        <i class="bi bi-search me-1"></i>No se encontraron cartas para los filtros seleccionados.
+                    </td>
+                </tr>
             </tbody>
         </table>
     </div>
@@ -547,7 +620,105 @@ document.addEventListener('DOMContentLoaded', function() {
         window.SGRLiveSelect.init(document.getElementById('id_delegacion'), { placeholder: 'Buscar delegación...' });
     }
 
-    // 2. Modal Lector Profesional de Carta (asegurar montaje directo en document.body)
+    // Filtros en vivo para Tubo de Cartas (Vecino, Junta de Vecinos y Estado)
+    var filtrosServidorCartas = ("{{ estado_filtro|escapejs }}".trim().length > 0)
+        || ("{{ vecino_filtro|escapejs }}".trim().length > 0)
+        || ("{{ junta_filtro|escapejs }}".trim().length > 0)
+        || ("{{ remitente_filtro|escapejs }}".trim().length > 0);
+    var urlBaseCartas = "{% url 'tubo_cartas' %}";
+
+    function normCarta(str) {
+        return (str || '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    }
+    function normCompacta(str) {
+        return normCarta(str).replace(/[\.\-\s]/g, '');
+    }
+
+    function filtrarCartasEnVivo() {
+        var selVec = document.getElementById('filtroVecinoCartas');
+        var selJunta = document.getElementById('filtroJuntaCartas');
+        var selEst = document.getElementById('filtroEstadoCartas');
+
+        var vecVal = selVec ? selVec.value.trim() : '';
+        var vecOpt = (selVec && selVec.selectedIndex >= 0) ? selVec.options[selVec.selectedIndex] : null;
+        var vecNom = (vecVal && vecOpt) ? normCarta(vecOpt.dataset.nombre || '') : '';
+        var vecRut = (vecVal && vecOpt) ? normCompacta(vecOpt.dataset.rut || '') : '';
+
+        var juntaVal = selJunta ? selJunta.value.trim() : '';
+        var juntaOpt = (selJunta && selJunta.selectedIndex >= 0) ? selJunta.options[selJunta.selectedIndex] : null;
+        var juntaNom = (juntaVal && juntaOpt) ? normCarta(juntaOpt.dataset.nombre || '') : '';
+        var juntaNomSinPref = juntaNom.replace(/^(jjvv|junta\s+de\s+vecinos)\s+/i, '').trim();
+        var juntaCod = (juntaVal && juntaOpt) ? normCarta(juntaOpt.dataset.codigo || '') : '';
+
+        var estVal = selEst ? selEst.value.trim() : '';
+
+        var filas = document.querySelectorAll('#cuerpoTablaCartas tr.fila-carta');
+        var visibles = 0;
+
+        filas.forEach(function(fila) {
+            var txtNorm = normCarta(fila.dataset.texto || fila.textContent);
+            var txtComp = normCompacta(fila.dataset.texto || fila.textContent);
+
+            var okEst = !estVal || fila.dataset.estado === estVal;
+            var okVec = true;
+            if (vecVal) {
+                okVec = (vecNom && txtNorm.indexOf(vecNom) !== -1)
+                    || (vecRut && txtComp.indexOf(vecRut) !== -1);
+            }
+            var okJunta = true;
+            if (juntaVal) {
+                okJunta = (juntaNom && txtNorm.indexOf(juntaNom) !== -1)
+                    || (juntaNomSinPref && juntaNomSinPref.length >= 3 && txtNorm.indexOf(juntaNomSinPref) !== -1)
+                    || (juntaCod && txtNorm.indexOf(juntaCod) !== -1);
+            }
+
+            var ok = okEst && okVec && okJunta;
+            fila.style.display = ok ? '' : 'none';
+            if (ok) visibles++;
+        });
+
+        var filaVacia = document.getElementById('filaSinCartas');
+        if (filaVacia) {
+            filaVacia.style.display = (filas.length > 0 && visibles === 0) ? '' : 'none';
+        }
+        var contador = document.getElementById('contadorCartas');
+        if (contador) {
+            contador.textContent = 'Mostrando ' + visibles + ' carta(s)';
+        }
+    }
+    window.filtrarCartasEnVivo = filtrarCartasEnVivo;
+
+    function resetLiveSelectCarta(sel) {
+        if (!sel) return;
+        var clearBtn = sel.parentNode ? sel.parentNode.querySelector('.sgr-ls-clear') : null;
+        if (clearBtn && sel.value !== '') {
+            clearBtn.click();
+        } else {
+            sel.value = '';
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+    }
+
+    function limpiarFiltrosCartas() {
+        if (filtrosServidorCartas) {
+            window.location.href = urlBaseCartas;
+            return;
+        }
+        var inpRem = document.getElementById('filtroRemitenteCartas');
+        var selVec = document.getElementById('filtroVecinoCartas');
+        var selJunta = document.getElementById('filtroJuntaCartas');
+        var selEst = document.getElementById('filtroEstadoCartas');
+        if (inpRem) inpRem.value = '';
+        if (selEst) selEst.value = '';
+        resetLiveSelectCarta(selVec);
+        resetLiveSelectCarta(selJunta);
+        filtrarCartasEnVivo();
+    }
+    window.limpiarFiltrosCartas = limpiarFiltrosCartas;
+
+    filtrarCartasEnVivo();
+
+        // 2. Modal Lector Profesional de Carta (asegurar montaje directo en document.body)
     const modalEl = document.getElementById('modalLectorCarta');
     if (modalEl && modalEl.parentElement !== document.body) {
         document.body.appendChild(modalEl);
@@ -622,3 +793,4 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 {% endblock %}
+
